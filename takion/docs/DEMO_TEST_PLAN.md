@@ -1,5 +1,27 @@
 # Phase 1 demo acceptance checkpoints
 
+## 0. Read-only diagnostic load (approved 2026-11-25: disarmed load only, no order)
+
+Vendor-confirmed: AMZN minimum on this demo route is 10 shares, so the LIMIT_EXTENDED
+quantity below is 10. The private files receive the whole LIMIT_EXTENDED block (with 10) only
+after this diagnostic, because `quantity` other than 1 is refused while the profile is still
+MARKET_DAY.
+
+`bridge.local.ini` already has `armed=NO` and `diagnostic=READ-ONLY`. In this mode the DLL
+opens no socket and has no reachable order path; it only writes
+`takion/dll_bridge/bin/diagnostic.txt`.
+
+1. Takion 1.0.8.129 x64 running, DEMO login, VPN connected.
+2. Open AMZN in a Takion window so the symbol is loaded. Do not press any order hotkey.
+3. Right-click the main bar -> New Extension. In the extension window right-click -> Add ->
+   select `takion\dll_bridgein\TakionBridge.dll`. Keep Make Auto OFF.
+4. Wait 10 seconds (up to 2 minutes if AMZN was not open), then unload the extension
+   (select it -> Remove) and paste the contents of `diagnostic.txt`.
+5. Do not run the connector or the stub. Do not change `armed`.
+
+After the values are verified, REMOVE the `diagnostic=READ-ONLY` line before any later load.
+
+
 ## Separate LIMIT/Extended route checkpoint — do not run without approval
 
 This is a second, isolated acceptance path. It does not replace the existing
@@ -33,7 +55,7 @@ following **verified** fields to `dll_bridge/bin/bridge.local.ini`:
 ```ini
 route=NSDQ
 profile=LIMIT_EXTENDED
-quantity=1
+quantity=10
 routingName=ProA
 routingId=1
 routingSubType=0
@@ -43,7 +65,7 @@ armed=NO
 ```
 
 The local JSON must use `"profile":"LIMIT_EXTENDED"` and the identical
-`"quantity":1`. This only enables a disarmed read-only bridge check; it does
+`"quantity":10`. This only enables a disarmed read-only bridge check; it does
 not authorize loading the DLL or an order. Once explicitly approved, the
 runtime sequence is `server_stub.exe --seed-limit`, then
 `connector.exe --execute-demo-limit`. The connector and bridge require matching

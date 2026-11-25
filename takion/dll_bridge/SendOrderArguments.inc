@@ -57,7 +57,7 @@
         0 /* ocoId */,
         0 /* renewMillisecond */,
         nullptr /* userData */,
-        1 /* maxPositionSize */,
+        configuredQuantity /* maxPositionSize: 1 for MARKET_DAY, the configured size for LIMIT_EXTENDED */,
         0 /* extensionId */,
         false /* openOnly */,
         0 /* orderExtraFlags */

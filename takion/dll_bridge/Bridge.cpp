@@ -16,6 +16,7 @@
 
 // All Takion API operations run on the initialization thread via a Win32 timer.
 // The socket is nonblocking. No network worker calls the SDK.
+bool DiagnosticHandled(); void DiagnosticStop();   // Diagnostic.cpp: read-only, contains no order call
 static CWinApp app;
 static std::string directory, stateDirectory, token, accountId, allowedSymbol, route, key, symbol, profile, routingNameText;
 static std::string status = "EMPTY", fillPrice = "0";
@@ -80,7 +81,7 @@ class FillObserver : public Observer {
         const Order* order = execution ? execution->GetOrder() : nullptr;
         if (!order || order->GetUserId() != userId || order->GetAccount() != account) return;
         if (executionId && executionId == execution->GetId()) return;
-        if (executionId || execution->GetQuantity() != 1) { status = "RECONCILE"; Save(); return; }
+        if (executionId || execution->GetQuantity() != configuredQuantity) { status = "RECONCILE"; Save(); return; }
         clientId = order->GetClientId(); executionId = execution->GetId(); fillQty = execution->GetQuantity();
         // SDK Price uses its own divider; avoid assuming fixed decimal precision.
         std::ostringstream exact; exact << std::fixed << std::setprecision(9)
@@ -113,14 +114,8 @@ static std::string Submit(const std::vector<std::string>& fields) {
     bool clean = (!existing || existing->GetSize() == 0) && account->GetPendingBuyShares() == 0 && account->GetPendingSellShares() == 0;
     account->UnlockInquiry();
     if (!clean) { TD_ReleaseStock(stock); return "ERROR|EXISTING_POSITION_OR_PENDING_ORDER"; }
-    // Durable reservation BEFORE calling SendOrder. Any crash after this point
-    // permanently consumes the one-order allowance; never automatically resend.
-    key = fields[2]; symbol = fields[3]; status = "RECONCILE";
-    userId = std::stoull(key.substr(0, 16), nullptr, 16);
-    if (!userId) { TD_ReleaseStock(stock); fatal = true; return "ERROR|INVALID_KEY"; }
-    if (!Durable(stateDirectory + "reserved.txt", key + "|" + symbol, CREATE_NEW) || !Save()) {
-        fatal = true; TD_ReleaseStock(stock); return "ERROR|RESERVATION_FAILED";
-    }
+    // L1 is read BEFORE the reservation: a busy lock or a missing bid is transient and must not
+    // consume the one-order allowance. MARKET_DAY reads nothing here, exactly as before.
     Price zero, bid, ask, last, limitPrice; SignedPrice offset;
     if (profile == "LIMIT_EXTENDED") {
         if (!stock->LockInquiryLevel1()) { TD_ReleaseStock(stock); return "ERROR|LEVEL1_BUSY"; }
@@ -129,6 +124,14 @@ static std::string Submit(const std::vector<std::string>& fields) {
         // The verified BUY command is BidBoxClose. Never send a zero-price limit order.
         if (bid.isZero()) { TD_ReleaseStock(stock); return "ERROR|NO_BID"; }
         limitPrice = bid;
+    }
+    // Durable reservation BEFORE calling SendOrder. Any crash after this point
+    // permanently consumes the one-order allowance; never automatically resend.
+    key = fields[2]; symbol = fields[3]; status = "RECONCILE";
+    userId = std::stoull(key.substr(0, 16), nullptr, 16);
+    if (!userId) { TD_ReleaseStock(stock); fatal = true; return "ERROR|INVALID_KEY"; }
+    if (!Durable(stateDirectory + "reserved.txt", key + "|" + symbol, CREATE_NEW) || !Save()) {
+        fatal = true; TD_ReleaseStock(stock); return "ERROR|RESERVATION_FAILED";
     }
     unsigned char result = account->SendOrder(
 #include "SendOrderArguments.inc"
@@ -211,6 +214,8 @@ BRIDGE_EXPORT void WINAPI ExtensionInitialize() {
     AFX_MANAGE_STATE(AfxGetStaticModuleState());
     if (timer || listener != INVALID_SOCKET) return;
     try {
+        // diagnostic=READ-ONLY: nothing below runs - no listener, no timer, no observer, no order path.
+        if (DiagnosticHandled()) return;
         ownerThread = GetCurrentThreadId();
         if (TD_GetModuleVersionNum() != U_VersionStrToNum("1.0.8.129") || TGUI_GetModuleVersionNum() != U_VersionStrToNum("1.0.8.129")) { fatal=true; return; }
         char path[MAX_PATH]; GetModuleFileNameA(AfxGetInstanceHandle(), path, MAX_PATH);
@@ -251,6 +256,7 @@ BRIDGE_EXPORT void WINAPI ExtensionInitialize() {
 }
 BRIDGE_EXPORT void WINAPI ExtensionTerminate() {
     AFX_MANAGE_STATE(AfxGetStaticModuleState());
+    DiagnosticStop();
     if (timer) KillTimer(nullptr,timer); timer=0;
     if (account && TD_FindAccount(accountId.c_str()) == account) account->RemoveObserver(&observer);
     account=nullptr; ClosePeer(); if (listener!=INVALID_SOCKET) closesocket(listener); listener=INVALID_SOCKET;

@@ -1,5 +1,74 @@
 # Takion phase 1 progress
 
+## Vendor answer, log evidence, read-only diagnostic (2026-11-25)
+
+### Vendor-confirmed
+- **Takion confirmed: AMZN cannot be 1 share on this demo route; the minimum is 10 shares.**
+  The LIMIT_EXTENDED test quantity is therefore 10. MARKET_DAY (one BUY MARKET/DAY share) is
+  left exactly as it was and is NOT evidenced as accepted by this route.
+- Still open with Takion: the mnemonic for NSDQ/ProA, and acceptance of
+  ORDER_TYPE_LIMIT + TIF_GTX + tifMillisecond=20000 through the API.
+
+### Read-only evidence (no order, no keystroke, no DLL load)
+- `Takion_JZZZ_112426.log` holds every manual order of the three log files: 5 BUY orders
+  (2 RIBB, 3 AMZN). All five: quantity 10, `TYPE=Limit`, `Dest=NSDQ (0x1)`,
+  `RoutingName=ProA RoutingId=1 RoutingSubType=0`, `TIF=Extended@00:00:20-000`,
+  `Com=BidBoxClose`. One RIBB sell ticket is `TIF=Extended` with no duration.
+- All three AMZN orders reached `OnMarket` (`MRef=Simu4..6`) and were then cancelled by hand
+  (`CancelAck` -> `DEAD ... Canceled`). So the route ACCEPTS a 10-share AMZN limit/extended order
+  entered from the Takion window. None filled. No order of any other size exists in the logs,
+  and there is no rejection line for an order.
+- The logs contain the word "mnemonic" zero times. The order line reads
+  `RTE=ProA (1)  40000 ClId=...` with TWO spaces before `40000`. That is consistent with an empty
+  field in front of it, but the field is unlabelled, so this is NOT taken as proof of "no
+  mnemonic", and `40000` is still not treated as one.
+- `Takion.ini` (514 bytes) has no destination, routing, mnemonic or TIF entry.
+- SDK: `enum MnemonicType { MT_NONE = 0, MT_MNEMONIC, MT_MM }`, `Destination::HasMnemonic()`,
+  `enum SupportTifExtended { STE_NO = 0, STE_YES = 1 }`, `Destination::GetSupportTifExtended()`,
+  `Destination::FindRoutingByName()`, `DestinationRouting::GetId()/GetSubType()/isMinQtySupport()`,
+  `Security::isRoundLotsOnly()/GetRoundLot()`. The vendor sample sets the mnemonic ONLY when
+  `destination->HasMnemonic()` is non-zero, otherwise 0, and builds it from a text box of up to
+  4 letters/digits with `U_RepresentStringAsUnsignedNumber` - i.e. a mnemonic is TEXT packed into
+  a number, not a decimal number.
+
+### Phase 1 completeness
+- Present and building: bridge DLL, connector, local stub, both profiles (MARKET_DAY,
+  LIMIT_EXTENDED), the guards, the offline tests.
+- Not done / not provable offline: nothing has ever been loaded into Takion, so loading,
+  demo-flag behaviour, callbacks, route acceptance and fills are all unverified.
+- Known limits: a partial fill is not accumulated - any execution whose size differs from the
+  configured quantity stops in RECONCILE (safe, but a 10-share order filled in pieces needs a
+  manual check). The bridge parses `mnemonic` as a decimal number while the SDK sample packs
+  text; harmless if the destination reports MT_NONE, must be changed before use otherwise.
+
+### Bugs fixed (LIMIT_EXTENDED only; MARKET_DAY values are identical because its quantity is 1)
+1. `maxPositionSize` was the literal 1 while the profile allows up to 10 shares. Now the
+   configured quantity.
+2. The fill check compared the execution size with the literal 1, so a correct 10-share fill
+   would have been recorded as RECONCILE. Now the configured quantity.
+3. `LEVEL1_BUSY` / `NO_BID` were returned AFTER the durable reservation, so a transient quote
+   condition permanently consumed the one-order allowance without sending anything. The L1 read
+   now happens before the reservation.
+
+### Read-only diagnostic added
+- New file `dll_bridge/Diagnostic.cpp`, a separate translation unit with no order, cancel or
+  replace call, no socket, no observer and no market-data subscription.
+- Runs only with `diagnostic=READ-ONLY` in `bridge.local.ini` AND `armed=NO`. With the key
+  present and armed set to anything else it refuses and starts nothing. When it runs, the
+  bridge returns before creating its listener and timer, so the order path is not reachable in
+  that load.
+- Writes `dll_bridge/bin/diagnostic.txt`: runtime versions, simulation flags, whether the
+  configured account is found, and for NSDQ/ProA: HasMnemonic and its type,
+  GetSupportTifExtended, destination id, routing id / subtype / isMinQtySupport, every routing
+  of the destination, every destination name; for the configured symbol: isRoundLotsOnly and
+  GetRoundLot. The symbol is only FOUND, never subscribed - it must be open in a Takion window.
+- `diagnostic=READ-ONLY` appended to the private ini (armed verified NO, route still empty,
+  file permissions unchanged; no value printed).
+- Rebuilt all three components. Stub `--self-test` PASS, `verify_imports.py` PASS against the
+  .129 runtime. The DLL has NOT been loaded; the owner approved a disarmed load for this
+  diagnostic only, and no order.
+
+
 ## Read-only hotkey and route audit (2026-11-24)
 
 - Inspected the active 1.0.8.129 x64 demo runtime, `Takion.ini`, supplied SDK

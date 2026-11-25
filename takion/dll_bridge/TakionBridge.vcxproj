@@ -6,6 +6,6 @@
 <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
 <PropertyGroup><OutDir>$(ProjectDir)bin\</OutDir><IntDir>$(ProjectDir)obj\</IntDir><TargetName>TakionBridge</TargetName></PropertyGroup>
 <ItemDefinitionGroup><ClCompile><PrecompiledHeader>NotUsing</PrecompiledHeader><LanguageStandard>stdcpp14</LanguageStandard><RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary><PreprocessorDefinitions>NDEBUG;_WINDOWS;_USRDLL;_AFXDLL;_ITERATOR_DEBUG_LEVEL=0;%(PreprocessorDefinitions)</PreprocessorDefinitions><AdditionalIncludeDirectories>$(ProjectDir)..\sdk\Api</AdditionalIncludeDirectories><WarningLevel>Level3</WarningLevel><ExceptionHandling>Sync</ExceptionHandling></ClCompile><Link><ModuleDefinitionFile>$(ProjectDir)Bridge.def</ModuleDefinitionFile><AdditionalLibraryDirectories>$(ProjectDir)..\sdk\Api\x64\Release</AdditionalLibraryDirectories><AdditionalDependencies>Observer.lib;TakionData.lib;UtilsGui.lib;TakionGui.lib;TakionLog.lib;TakionMemory.lib;TakionUtils.lib;Utils.lib;Ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link></ItemDefinitionGroup>
-<ItemGroup><ClCompile Include="Bridge.cpp" /></ItemGroup>
+<ItemGroup><ClCompile Include="Bridge.cpp" /><ClCompile Include="Diagnostic.cpp" /></ItemGroup>
 <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

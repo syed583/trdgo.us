@@ -1,0 +1,160 @@
+// READ-ONLY runtime diagnostic. Separate translation unit ON PURPOSE:
+// this file contains no order, cancel or replace call of any kind, opens no socket,
+// registers no observer and subscribes to no market data. It only reads values the
+// running Takion already holds and appends them to diagnostic.txt beside the DLL.
+//
+// It runs only when bridge.local.ini has  diagnostic=READ-ONLY  AND the bridge is
+// disarmed. If the armed value is present together with the diagnostic key, nothing
+// runs at all. When it is active, Bridge.cpp returns before creating its listener
+// and timer, so the order path is not reachable in the same load.
+#define VC_EXTRALEAN
+#include <afxwin.h>
+#include <winsock2.h>
+#include <afxext.h>
+#include <afxcmn.h>
+#include <afxdtctl.h>
+#include <afxtempl.h>
+#include <ConnectionApi.h>
+#include <TakionDataApi.h>
+#include <TakionGui.h>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+static std::string dDirectory, dAccount, dSymbol, dDestination, dRouting;
+static UINT_PTR dTimer = 0;
+static DWORD dThread = 0;
+static unsigned int dTicks = 0;
+static bool dStaticDone = false;
+
+static std::string DIni(const char* name) {
+    char buffer[512] = {};
+    GetPrivateProfileStringA("bridge", name, "", buffer, sizeof(buffer), (dDirectory + "bridge.local.ini").c_str());
+    return buffer;
+}
+static void Line(const std::string& text) {
+    std::ofstream out(dDirectory + "diagnostic.txt", std::ios::app);
+    SYSTEMTIME now; GetLocalTime(&now);
+    char stamp[40]; sprintf_s(stamp, "%04u-%02u-%02u %02u:%02u:%02u ", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+    out << stamp << text << "\n";
+}
+static std::string Version(unsigned __int64 v) {
+    std::ostringstream s; s << ((v >> 48) & 0xFFFF) << "." << ((v >> 32) & 0xFFFF) << "." << ((v >> 16) & 0xFFFF) << "." << (v & 0xFFFF); return s.str();
+}
+static const char* MnemonicName(unsigned char type) {
+    switch (type) { case MT_NONE: return "MT_NONE"; case MT_MNEMONIC: return "MT_MNEMONIC"; case MT_MM: return "MT_MM"; default: return "UNKNOWN"; }
+}
+static void Finish(const char* text) {
+    if (dTimer) KillTimer(nullptr, dTimer); dTimer = 0;
+    Line(text);
+    Line("mode=READ-ONLY-DIAGNOSTIC end (no listener, no observer, no order path in this load)");
+}
+static void StaticFacts() {
+    Line("mode=READ-ONLY-DIAGNOSTIC start; armed=NO");
+    const unsigned __int64 data = TD_GetModuleVersionNum(), gui = TGUI_GetModuleVersionNum();
+    Line("TakionData.version=" + Version(data) + " TakionGui.version=" + Version(gui));
+    Line(std::string("TD_IsSimulation=") + (TD_IsSimulation() ? "true" : "false") +
+         " TD_IsTradingAllowed=" + (TD_IsTradingAllowed() ? "true" : "false"));
+    const Account* account = dAccount.empty() ? nullptr : TD_FindAccount(dAccount.c_str());
+    Line(std::string("configuredAccount.found=") + (account ? "true" : "false") +
+         (account ? std::string(" account.isSimulation=") + (account->isSimulation() ? "true" : "false") : ""));
+    Line("constants: TIF_GTX=" + std::to_string((int)TIF_GTX) + " TIF_DAY=" + std::to_string((int)TIF_DAY) +
+         " ORDER_TYPE_LIMIT=" + std::to_string((int)ORDER_TYPE_LIMIT) + " STE_YES=" + std::to_string((int)STE_YES));
+
+    const Destination* destination = TD_FindDestinationByName(dDestination.c_str());
+    if (!destination) {
+        Line("destination[" + dDestination + "].found=false");
+    } else {
+        std::ostringstream d;
+        d << "destination[" << dDestination << "].found=true mainName=" << destination->GetMainName()
+          << " id=0x" << std::hex << destination->GetId() << std::dec
+          << " numericName=" << destination->GetMainNumericName()
+          << " HasMnemonic=" << (int)destination->HasMnemonic() << "(" << MnemonicName(destination->HasMnemonic()) << ")"
+          << " GetSupportTifExtended=" << (int)destination->GetSupportTifExtended()
+          << (destination->GetSupportTifExtended() == STE_YES ? "(STE_YES)" : "(STE_NO)")
+          << " GetSupportExpiration=" << (int)destination->GetSupportExpiration()
+          << " GetSupportIoc=" << (int)destination->GetSupportIoc()
+          << " GetSupportHidden=" << (int)destination->GetSupportHidden()
+          << " isBorrow=" << (destination->isBorrow() ? "true" : "false")
+          << " routingCount=" << destination->GetRoutingCount()
+          << " proActiveReplacementId=" << destination->GetProActiveReplacementId()
+          << " proActiveReplacementSubtype=" << destination->GetProActiveReplacementSubtype()
+          << " noRoutingReplacementId=" << destination->GetNoRoutingReplacementId()
+          << " noRoutingReplacementSubtype=" << destination->GetNoRoutingReplacementSubtype();
+        Line(d.str());
+        const DestinationRouting* routing = destination->FindRoutingByName(dRouting.c_str());
+        if (!routing) Line("routing[" + dDestination + "/" + dRouting + "].found=false");
+        else {
+            std::ostringstream r;
+            r << "routing[" << dDestination << "/" << dRouting << "].found=true name=" << routing->GetNameStr()
+              << " id=" << routing->GetId() << " subType=" << routing->GetSubType()
+              << " numericName=" << routing->GetNumericName() << " superId=" << routing->GetSuperId()
+              << " isMinQtySupport=" << (routing->isMinQtySupport() ? "true" : "false")
+              << " longName=" << routing->GetLongNameStr();
+            Line(r.str());
+        }
+        for (const auto& entry : destination->GetRoutingMap()) {
+            const DestinationRouting* each = entry.second; if (!each) continue;
+            std::ostringstream r;
+            r << "  routingOf[" << dDestination << "] name=" << each->GetNameStr() << " id=" << each->GetId()
+              << " subType=" << each->GetSubType() << " isMinQtySupport=" << (each->isMinQtySupport() ? "true" : "false");
+            Line(r.str());
+        }
+    }
+    // Names only, so a wrong destination name is visible rather than guessed at.
+    TakionIterator* iterator = TD_CreateDestinationIterator();
+    if (iterator) {
+        iterator->Reset();
+        std::ostringstream all; all << "allDestinations:";
+        while (const Destination* each = TD_GetNextDestination(iterator))
+            all << " " << each->GetProperName() << "[mn=" << (int)each->HasMnemonic() << ",gtx=" << (int)each->GetSupportTifExtended() << "]";
+        delete iterator;
+        Line(all.str());
+    }
+}
+static void CALLBACK DiagnosticTick(HWND, UINT, UINT_PTR, DWORD) {
+    AFX_MANAGE_STATE(AfxGetStaticModuleState());
+    try {
+        if (GetCurrentThreadId() != dThread) { Finish("stopped: timer fired off the initialization thread"); return; }
+        if (!dStaticDone) {
+            dStaticDone = true;
+            if (TD_GetModuleVersionNum() != U_VersionStrToNum("1.0.8.129") || TGUI_GetModuleVersionNum() != U_VersionStrToNum("1.0.8.129")) {
+                Line("TakionData.version=" + Version(TD_GetModuleVersionNum()) + " TakionGui.version=" + Version(TGUI_GetModuleVersionNum()));
+                Finish("stopped: runtime is not 1.0.8.129; nothing else was read"); return;
+            }
+            StaticFacts(); return;
+        }
+        // Symbol: FIND only. No subscription is created by this DLL; the symbol must
+        // already be open in a Takion window.
+        ++dTicks;
+        const Security* stock = TD_FindStock(dSymbol.c_str());
+        if (stock && stock->isLoaded()) {
+            std::ostringstream s;
+            s << "symbol[" << dSymbol << "].loaded=true isRoundLotsOnly=" << (stock->isRoundLotsOnly() ? "true" : "false")
+              << " GetRoundLot=" << stock->GetRoundLot();
+            TD_ReleaseStock(stock);
+            Line(s.str()); Finish("DIAGNOSTIC COMPLETE"); return;
+        }
+        if (stock) TD_ReleaseStock(stock);
+        if (dTicks == 1) Line("symbol[" + dSymbol + "] not loaded yet; open it in a Takion window. Waiting up to 120 s.");
+        if (dTicks >= 240) Finish(("symbol[" + dSymbol + "].loaded=false after 120 s; round-lot values NOT read. DIAGNOSTIC INCOMPLETE").c_str());
+    } catch (...) { Finish("stopped: exception while reading; DIAGNOSTIC INCOMPLETE"); }
+}
+
+// Returns true when the diagnostic key is present: the caller must then do nothing else.
+bool DiagnosticHandled() {
+    char path[MAX_PATH]; GetModuleFileNameA(AfxGetInstanceHandle(), path, MAX_PATH);
+    dDirectory = path; dDirectory = dDirectory.substr(0, dDirectory.find_last_of("\\/") + 1);
+    if (DIni("diagnostic") != "READ-ONLY") return false;
+    if (dTimer) return true;
+    if (DIni("armed") != "NO") { Line("diagnostic refused: armed is not NO. Nothing was read and nothing else was started."); return true; }
+    dAccount = DIni("account"); dSymbol = DIni("symbol");
+    dDestination = DIni("diagnosticDestination"); if (dDestination.empty()) dDestination = "NSDQ";
+    dRouting = DIni("diagnosticRouting"); if (dRouting.empty()) dRouting = "ProA";
+    if (dSymbol.empty() || dSymbol.size() > 10) { Line("diagnostic refused: symbol missing in bridge.local.ini"); return true; }
+    dThread = GetCurrentThreadId(); dTicks = 0; dStaticDone = false;
+    dTimer = SetTimer(nullptr, 0, 500, DiagnosticTick);
+    if (!dTimer) Line("diagnostic refused: timer could not be created");
+    return true;
+}
+void DiagnosticStop() { if (dTimer) KillTimer(nullptr, dTimer); dTimer = 0; }
