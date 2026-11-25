@@ -1,5 +1,31 @@
 # Takion phase 1 progress
 
+## Disarmed diagnostic result: runtime-verified values (2026-11-25 14:01 local)
+
+Owner loaded the DLL disarmed with `diagnostic=READ-ONLY`, removed it, no Takion error.
+Full output kept in [DIAGNOSTIC_2026-11-25.txt](DIAGNOSTIC_2026-11-25.txt). No order was sent.
+
+Verified from the running 1.0.8.129 demo:
+- `TD_IsSimulation=true`, `TD_IsTradingAllowed=true`, configured account found, `isSimulation=true`.
+- Destination `NSDQ`: found, id `0x1`. **`HasMnemonic=0 (MT_NONE)`** - NSDQ takes no mnemonic,
+  so `mnemonic=0` is the correct value, not a guess. (AMEX, NYSE, LEVL and SOR do report one.)
+- **`GetSupportTifExtended=1 (STE_YES)`** - NSDQ supports the Extended TIF.
+- Routing `ProA`: found, **id 1, subtype 0**, long name `RI_PROACTIVE`, `isMinQtySupport=false`.
+  These equal the values in the manual-order log lines.
+- AMZN: loaded, **`isRoundLotsOnly=false`, `GetRoundLot=40`**. The runtime does not flag AMZN as
+  round-lots-only; the 10-share minimum is the vendor's statement, not something this API shows.
+
+Still NOT verified: that the route accepts LIMIT + TIF_GTX + tifMillisecond=20000 when sent
+through the API. Support for Extended is proven; acceptance of this exact encoding needs the
+one approved demo order (or Takion's answer).
+
+Private config updated, still `armed=NO`: route `NSDQ`, profile `LIMIT_EXTENDED`, quantity 10,
+routingName `ProA`, routingId 1, routingSubType 0, mnemonic 0, limitTifMilliseconds 20000, in
+both `bridge.local.ini` and `local_secrets.json`. `diagnostic=READ-ONLY` removed. File
+permissions unchanged (current user only). Connector config now validates and stops at
+"connection refused" because the DLL is not loaded - expected. Stub self-test PASS.
+
+
 ## Vendor answer, log evidence, read-only diagnostic (2026-11-25)
 
 ### Vendor-confirmed

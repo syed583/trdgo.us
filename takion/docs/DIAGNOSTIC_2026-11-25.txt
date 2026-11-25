@@ -1,0 +1,33 @@
+2026-11-25 14:01:00 mode=READ-ONLY-DIAGNOSTIC start; armed=NO
+2026-11-25 14:01:00 TakionData.version=1.0.8.129 TakionGui.version=1.0.8.129
+2026-11-25 14:01:00 TD_IsSimulation=true TD_IsTradingAllowed=true
+2026-11-25 14:01:00 configuredAccount.found=true account.isSimulation=true
+2026-11-25 14:01:00 constants: TIF_GTX=53 TIF_DAY=48 ORDER_TYPE_LIMIT=50 STE_YES=1
+2026-11-25 14:01:00 destination[NSDQ].found=true mainName=NSDQ id=0x1 numericName=1363432270 HasMnemonic=0(MT_NONE) GetSupportTifExtended=1(STE_YES) GetSupportExpiration=0 GetSupportIoc=0 GetSupportHidden=3 isBorrow=false routingCount=22 proActiveReplacementId=0 proActiveReplacementSubtype=0 noRoutingReplacementId=0 noRoutingReplacementSubtype=0
+2026-11-25 14:01:00 routing[NSDQ/ProA].found=true name=ProA id=1 subType=0 numericName=1097822800 superId=1 isMinQtySupport=false longName=RI_PROACTIVE
+2026-11-25 14:01:00   routingOf[NSDQ] name=ProA id=1 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=ALO id=100 subType=0 isMinQtySupport=true
+2026-11-25 14:01:00   routingOf[NSDQ] name=SCAN id=101 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=STGY id=102 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=SKIP id=103 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=SKNY id=104 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=LIST id=105 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=CART id=106 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=SAVE id=107 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=QSAV id=108 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=SOLV id=109 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=TFTY id=110 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=QTFY id=111 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=DOTA id=112 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=DOTM id=113 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=DOTI id=114 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=DOTZ id=115 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=MOPP id=116 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=DOTD id=117 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=QDRK id=118 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=QCST id=119 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00   routingOf[NSDQ] name=MEXL id=120 subType=0 isMinQtySupport=false
+2026-11-25 14:01:00 allDestinations: CHSX[mn=0,gtx=0] ISE[mn=0,gtx=0] PHLX[mn=0,gtx=0] PERL[mn=0,gtx=0] GEM[mn=0,gtx=0] MISE[mn=0,gtx=0] MEMX[mn=0,gtx=1] CBSX[mn=0,gtx=0] OTCX[mn=0,gtx=1] C2[mn=0,gtx=0] INCA[mn=0,gtx=0] BOX[mn=0,gtx=0] NSDQ[mn=0,gtx=1] ARCA[mn=0,gtx=1] AMEX[mn=1,gtx=1] BOSX[mn=0,gtx=0] CSTR[mn=0,gtx=1] BARX[mn=0,gtx=1] APEX[mn=0,gtx=0] BATS[mn=0,gtx=1] EDGX[mn=0,gtx=1] LEVL[mn=1,gtx=0] NYSE[mn=1,gtx=0] UBS[mn=0,gtx=0] VIRT[mn=0,gtx=1] CSCF[mn=0,gtx=0] BATY[mn=0,gtx=1] LTSE[mn=0,gtx=1] EDGA[mn=0,gtx=1] NSEX[mn=0,gtx=0] CUTN[mn=0,gtx=0] COWN[mn=0,gtx=0] TRFX[mn=0,gtx=1] LYNX[mn=0,gtx=0] DASH[mn=0,gtx=0] VLNT[mn=0,gtx=0] VELO[mn=0,gtx=1] SOR[mn=1,gtx=1] IEX[mn=0,gtx=1] BLUE[mn=0,gtx=1] MIAX[mn=0,gtx=1] POOL[mn=0,gtx=1] PDQ[mn=0,gtx=0] CVGX[mn=0,gtx=0] QSTK[mn=0,gtx=0] BDRG[mn=0,gtx=0] TRDZ[mn=0,gtx=0] CURV[mn=0,gtx=0] IQX[mn=0,gtx=0] ILNK[mn=0,gtx=0] JPM[mn=0,gtx=0]
+2026-11-25 14:01:00 symbol[AMZN].loaded=true isRoundLotsOnly=false GetRoundLot=40
+2026-11-25 14:01:00 DIAGNOSTIC COMPLETE
+2026-11-25 14:01:00 mode=READ-ONLY-DIAGNOSTIC end (no listener, no observer, no order path in this load)
