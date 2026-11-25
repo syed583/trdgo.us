@@ -28,7 +28,7 @@ static UINT_PTR dTimer = 0;
 static DWORD dThread = 0;
 static unsigned int dTicks = 0;
 static bool dStaticDone = false;
-static unsigned int dSamples = 0;
+static unsigned int dSamples = 0; static bool dFollow = false;
 
 static std::string DIni(const char* name) {
     char buffer[512] = {};
@@ -178,7 +178,7 @@ public:
 };
 static DiagnosticObserver dObserver;
 static Security* dFollowed = nullptr;
-static bool dFollow = false;
+
 static std::string Quotes(const char* label, const Security* security) {
     std::ostringstream s; s << " " << label << "{";
     if (!security) { s << "NOT_FOUND}"; return s.str(); }
