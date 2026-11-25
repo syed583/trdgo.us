@@ -1,6 +1,7 @@
 // READ-ONLY runtime diagnostic. Separate translation unit ON PURPOSE:
 // this file contains no order, cancel or replace call of any kind, opens no socket,
-// registers no observer and subscribes to no market data. It only reads values the
+// registers no observer and subscribes to no market data, UNLESS diagnosticObserver=YES is set,
+// in which case it subscribes to the one symbol, attaches a counting observer, and releases both. It only reads values the
 // running Takion already holds and appends them to diagnostic.txt beside the DLL.
 //
 // It runs only when bridge.local.ini has  diagnostic=READ-ONLY  AND the bridge is
@@ -46,10 +47,12 @@ static std::string Version(unsigned __int64 v) {
 static const char* MnemonicName(unsigned char type) {
     switch (type) { case MT_NONE: return "MT_NONE"; case MT_MNEMONIC: return "MT_MNEMONIC"; case MT_MM: return "MT_MM"; default: return "UNKNOWN"; }
 }
+static void Unfollow();
 static void Finish(const char* text) {
     if (dTimer) KillTimer(nullptr, dTimer); dTimer = 0;
+    Unfollow();
     Line(text);
-    Line("mode=READ-ONLY-DIAGNOSTIC end (no listener, no observer, no order path in this load)");
+    Line(dFollow ? "mode=READ-ONLY-DIAGNOSTIC end (no listener, no order path; symbol was subscribed and observed, then released)" : "mode=READ-ONLY-DIAGNOSTIC end (no listener, no observer, no order path in this load)");
 }
 static void StaticFacts() {
     Line("mode=READ-ONLY-DIAGNOSTIC start; armed=NO");
@@ -148,6 +151,34 @@ static void ClassIdentity(const char* label, const Security* security) {
     }
     Line(s.str());
 }
+#include "UIntGetterSlots.inc"
+// Calls every zero-argument "const unsigned int&" getter of the object and lists the NON-ZERO ones.
+// If a live stock answers zero to all of them, the getters as a whole are dead for this caller.
+static void GetterSweep(const char* label, const Security* security) {
+    if (!security) return;
+    void** object = *(void***)security;
+    typedef const unsigned int& (*UIntGetter)(const Security*);
+    std::ostringstream s; unsigned int nonZero = 0, total = 0;
+    const bool locked = security->LockInquiryLevel1();
+    for (const auto& getter : kUIntGetters) {
+        const unsigned int value = ((UIntGetter)object[getter.slot])(security);
+        ++total; if (value) { ++nonZero; s << " " << getter.name << "=" << value; }
+    }
+    if (locked) security->UnlockInquiryLevel1();
+    Line(std::string("sweep[") + label + "] nonZero=" + std::to_string(nonZero) + "/" + std::to_string(total) + s.str());
+}
+// OPTIONAL, only with diagnosticObserver=YES in the ini: follows the symbol the way the vendor guide
+// describes (subscribe + in-thread observer) and counts the update messages. Still no order path.
+class DiagnosticObserver : public Observer {
+public:
+    unsigned int messages = 0; std::string types;
+    void Notify(const Message* message, const Observable*, const Message*) override {
+        ++messages; if (messages <= 12 && message) types += " " + std::to_string((unsigned int)message->m_type);
+    }
+};
+static DiagnosticObserver dObserver;
+static Security* dFollowed = nullptr;
+static bool dFollow = false;
 static std::string Quotes(const char* label, const Security* security) {
     std::ostringstream s; s << " " << label << "{";
     if (!security) { s << "NOT_FOUND}"; return s.str(); }
@@ -229,10 +260,27 @@ static void CALLBACK DiagnosticTick(HWND, UINT, UINT_PTR, DWORD) {
                 // Asks Takion to write ITS OWN view of this same object into the Takion log (one log entry, read-only).
                 ClassIdentity("stock", stock);
                 ClassIdentity("sorterEquity", TD_FindSortableEquityWithNoIncrementUnsubscribe(dSymbol.c_str()));
+                GetterSweep("stock", stock);
+                {
+                    const Security* equity = TD_FindSortableEquityWithNoIncrementUnsubscribe(dSymbol.c_str());
+                    GetterSweep("sorterEquity", equity);
+                    Line(std::string("identity2 stockPointerEqualsEquityPointer=") + ((const Security*)stock == equity ? "true" : "false")
+                        + " sameVirtualTable=" + ((equity && *(void***)stock == *(void***)equity) ? "true" : "false"));
+                }
+                if (dFollow && !dFollowed) {
+                    dFollowed = TD_ObtainStock(dSymbol.c_str(), true);
+                    if (dFollowed) { dFollowed->AddInThreadObserver(&dObserver); Line("follow: subscribed and in-thread observer added"); }
+                    else Line("follow: TD_ObtainStock returned null");
+                }
                 TD_LogSecurityState(stock);
                 Line("TD_LogSecurityState called: compare with the Takion log at this timestamp");
             }
             ++dSamples; PreSendConditions(stock);
+            if (dFollowed) {
+                Line("follow sample=" + std::to_string(dSamples) + " observerMessages=" + std::to_string(dObserver.messages) + " firstTypes:" + dObserver.types
+                     + Quotes("followed", dFollowed) + " followedIsSameObject=" + (dFollowed == stock ? "true" : "false"));
+                if (dSamples >= 10) { GetterSweep("followedAtEnd", dFollowed); }
+            }
             TD_ReleaseStock(stock);
             if (dSamples >= 10) Finish("DIAGNOSTIC COMPLETE");   // ten samples, half a second apart
             return;
@@ -243,6 +291,11 @@ static void CALLBACK DiagnosticTick(HWND, UINT, UINT_PTR, DWORD) {
     } catch (...) { Finish("stopped: exception while reading; DIAGNOSTIC INCOMPLETE"); }
 }
 
+static void Unfollow() {
+    if (!dFollowed) return;
+    dFollowed->RemoveInThreadObserver(&dObserver); TD_ReleaseStock(dFollowed); dFollowed = nullptr;
+    Line("follow: observer removed and stock released");
+}
 // Returns true when the diagnostic key is present: the caller must then do nothing else.
 bool DiagnosticHandled() {
     char path[MAX_PATH]; GetModuleFileNameA(AfxGetInstanceHandle(), path, MAX_PATH);
@@ -255,8 +308,9 @@ bool DiagnosticHandled() {
     dRouting = DIni("diagnosticRouting"); if (dRouting.empty()) dRouting = "ProA";
     if (dSymbol.empty() || dSymbol.size() > 10) { Line("diagnostic refused: symbol missing in bridge.local.ini"); return true; }
     dThread = GetCurrentThreadId(); dTicks = 0; dSamples = 0; dStaticDone = false;
+    dFollow = DIni("diagnosticObserver") == "YES"; dObserver.messages = 0; dObserver.types.clear();
     dTimer = SetTimer(nullptr, 0, 500, DiagnosticTick);
     if (!dTimer) Line("diagnostic refused: timer could not be created");
     return true;
 }
-void DiagnosticStop() { if (dTimer) KillTimer(nullptr, dTimer); dTimer = 0; }
+void DiagnosticStop() { if (dTimer) KillTimer(nullptr, dTimer); dTimer = 0; Unfollow(); }

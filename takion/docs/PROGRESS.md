@@ -1,5 +1,39 @@
 # Takion phase 1 progress
 
+## Sixth diagnostic: class identity (2026-11-25 21:19 and 21:34 local) - and a flawed test of mine
+
+No order. Output kept as `dll_bridge/bin/diagnostic.fifth-20261125.txt`.
+
+Verified:
+- Both AMZN objects have their virtual table in the running `TakionData.dll`, i.e. they are a
+  derived class from that DLL, not a bare base object.
+- Calling slot 95 (`GetL1Bid`) explicitly returns 0, the same as the compiler's own call - so
+  the compiler is not mis-dispatching; the function that lives in that slot returns zero.
+- Still zero: open, high, low, volume, L1/L2 raw.
+
+MY TEST WAS PARTLY INVALID: "overriddenSlots=398/398" and "GetL1Bid=OVERRIDDEN" prove nothing.
+Inline virtual functions from the header are compiled separately into every DLL, so a derived
+class's table differs from the base table in every slot whether or not the function is really
+overridden. Do not read those words as evidence.
+
+Runtime/SDK versions rechecked: Takion.exe, TakionData.dll, TakionGui.dll 1.0.8.129;
+TakionUtils.dll 1.0.8.128; Utils.dll 1.0.8.119; header versions TakionUtils 1.0.8.128,
+TakionGui 1.0.8.129, Utils 1.0.8.119, TakionData 1.0.8.127 (the loader accepted the set).
+
+Still NOT established: why quote getters answer zero for an object Takion prints with a live
+quote. Two probes added:
+1. Getter sweep (read-only): calls all 117 zero-argument `const unsigned int&` getters of the
+   object (slot list generated from the compiler's class-layout report into
+   `dll_bridge/UIntGetterSlots.inc`) and lists the non-zero ones.
+2. OPTIONAL, OFF unless `diagnosticObserver=YES`: subscribes to the one symbol with
+   `TD_ObtainStock(symbol, true)`, attaches a counting in-thread observer (the vendor guide's
+   point), samples the quote ten times, then removes the observer and releases the stock.
+   This is a market-data subscription and an observer - more than the earlier "reads only"
+   loads - so it needs the owner's explicit OK. Still no listener and no order path.
+Rebuilt; stub self-test PASS, import check PASS. `armed=NO`, `diagnostic=READ-ONLY`,
+`diagnosticObserver` not set.
+
+
 ## Fourth/fifth diagnostic: Takion sees the quote, our getters do not (2026-11-25 19:17 and 19:33 local)
 
 Two more disarmed loads, output kept as `dll_bridge/bin/diagnostic.fourth-20261125.txt`. No order.
