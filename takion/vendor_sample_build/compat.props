@@ -1,0 +1,11 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Build-only shim for Takion's UNMODIFIED ExtensionSample on the v142 toolset.
+       The sample targets v140, whose STL defined _HASH_SEED; later toolsets removed it.
+       0xdeadbeef is the value the v140 <xhash> header used. No vendor file is edited. -->
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>_HASH_SEED=((size_t)0xdeadbeef);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <TreatWarningAsError>false</TreatWarningAsError>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

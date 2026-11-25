@@ -1,5 +1,51 @@
 # Takion phase 1 progress
 
+## Vendor sample built; how the sample reads quotes and sends orders (2026-11-25)
+
+Owner: Takion's answers will take 1-2 weeks; find out ourselves. DEMO only, armed=NO.
+
+### Step 1 - Takion's own ExtensionSample, unmodified, Release x64
+- Built from `sdk/Extension/ExtensionSample` with no vendor file edited. Output (gitignored):
+  `sdk/ExtensionOutput/ExtensionSample/x64/Release/ExtensionSample.dll`,
+  SHA-256 `2cca23807e70f7c6eeb40d2f7570e786d4061bee5df9276d32a059e0dbaf75d6`.
+- Two build-only deviations, both outside the vendor tree, in `vendor_sample_build/compat.props`:
+  toolset v142 instead of the project's v140 (v140 is not installed), and one macro the v140
+  STL used to define (`_HASH_SEED`, value 0xdeadbeef as in v140's `<xhash>`); warnings are not
+  treated as errors. So "unmodified source", not "unmodified build environment".
+- Its 2,576 vendor imports all resolve against the running 1.0.8.129 runtime (0 missing).
+- The sample's headers and import libraries (`sdk/Extension/...`) are byte-identical to the
+  ones the bridge uses (`sdk/Api/...`). Its Release settings differ from the bridge's only in
+  `WIN32` being defined (no vendor header tests it) and whole-program optimisation.
+- NOT loaded yet. The owner loads it.
+
+### Step 2 - what the sample does (read from its source)
+Quotes - tab "Level1, Level2" (`SampleDialogSettingMarketData.cpp`):
+  `TD_ObtainStock(symbol, false)` -> `security->AddObserver(this)` (the ordinary observer, NOT
+  the in-thread one) -> `security->Subscribe()` -> `TD_ReleaseStock(security)`; then on
+  `TM_STOCK_UPDATE_LEVEL1` it reads `GetL1Bid()` / `GetL1Ask()` inside
+  `LockInquiryLevel1()` / `UnlockInquiryLevel1()`, and on `TM_STOCK_UPDATE_LEVEL2` reads
+  `GetL2Bid()` / `GetL2Ask()` inside the Level2 lock. All on the main (GUI) thread.
+Differences from what our probes did: we used `TD_ObtainStock(symbol, true)` and
+  `AddInThreadObserver`, and never called `Subscribe()`. The getters and locks are the same.
+  Whether those differences matter is exactly what loading the sample will show.
+Orders - `SampleDialogSettingVenue.cpp`: `account->SendOrder(...)` from a button handler on the
+  main thread, same argument list as `dll_bridge/SendOrderArguments.inc`. The sample passes
+  `maxPositionSize 0`, `noRedirect false`, wash policy `WOP_CANCEL`, oversell `OOP_SPLIT`,
+  round-lot `RLP_ROUND_DOWN`; the bridge is deliberately stricter (`WOP_KEEP`, `OOP_REJECT`,
+  `RLP_REJECT`, `noRedirect true`, position cap = quantity). The mnemonic is set only when
+  `destination->HasMnemonic()`. The symbol is found with `TD_FindStock`, else
+  `TD_FindSortableEquity`, else `TD_ObtainStock(symbol, false)`, and the order waits for
+  `isLoaded()`. No init or "request" call that the bridge lacks was found for orders.
+"Load Custom Extensions" (logon dialog): the headers expose it only as
+  `autoLoadCustomExtensions` - whether extensions marked Auto are loaded at login. Our manual
+  loads succeed either way (Takion logs "Loaded Takion Extension ... Release"). No evidence it
+  affects data. Not verified beyond that.
+
+SAFETY when the sample is loaded: it has tabs that SEND ORDERS (Order group: Venue, Swipe,
+Borrow, Command, Cancel) and tabs that INJECT SIMULATED quotes, prints, snapshots and messages
+into the running Takion (every "Simulate..." tab). Only the "Level1, Level2" tab is to be used.
+
+
 ## Observer probe result: NOT the answer (2026-11-25 22:02 and 22:05 local = 13:02 / 13:05 ET)
 
 Owner approved the probe. Two disarmed loads, regular hours, feeds connected. No order.
