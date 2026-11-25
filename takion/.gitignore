@@ -1,0 +1,9 @@
+connector/local_secrets.json
+**/bin/
+**/obj/
+**/.vs/
+**/logs/
+**/state/
+sdk/
+**/*.local.ini
+server_stub/local_certificate.pfx
