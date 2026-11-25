@@ -1,5 +1,41 @@
 # Takion phase 1 progress
 
+## Observer probe result: NOT the answer (2026-11-25 22:02 and 22:05 local = 13:02 / 13:05 ET)
+
+Owner approved the probe. Two disarmed loads, regular hours, feeds connected. No order.
+Output kept as `dll_bridge/bin/diagnostic.seventh-20261125.txt`.
+
+Verified:
+- `TD_ObtainStock("AMZN", true)` returned the SAME object as `TD_FindStock`
+  (`followedIsSameObject=true`); an in-thread observer was attached for five seconds.
+- `observerMessages=0` in all ten samples, on both loads. Not one update reached the observer.
+- Quote getters stayed zero throughout; the sweep at the end is unchanged (11/117, static
+  values only, close 252.29).
+- Observer removed and stock released cleanly on both loads.
+- Takion's own print of the object at those instants again shows a live quote (see the log).
+
+So following the symbol the way the 2015 guide describes changes nothing. Ruled out so far:
+stalled feed, busy lock, wrong object of the two, header/vtable mismatch, compiler
+mis-dispatch, missing subscription, missing in-thread observer.
+
+NOT established: why an extension gets static data but no live quote and no update messages
+from an object for which Takion itself prints a live quote. This cannot be settled from the
+SDK, the samples, the guide or the logs. It is a vendor question (possibly an API market-data
+entitlement on the demo login - a guess, flagged as such). Further progress by inspection
+would mean reverse-engineering the vendor binaries, which is not being done.
+
+Consequences for the LIMIT_EXTENDED test:
+- The bridge prices the order from `GetL1Bid()`. That read is zero here, so the bridge will
+  always refuse with NO_BID. That refusal is correct and stays.
+- `executorConnected=false` on every load is also unexplained and must be asked.
+- Option for the owner (NOT built): let the owner type the limit price into the private config
+  for the single acceptance test, so the open TIF_GTX question can be tested without the
+  quote API. It changes how the order is priced, so it needs an explicit decision.
+
+Private config returned to its resting state: `armed=NO`, diagnostic keys removed,
+LIMIT_EXTENDED block (NSDQ / ProA / 1 / 0 / mnemonic 0 / 20000 ms / quantity 10) unchanged.
+
+
 ## Getter sweep result (2026-11-25 21:41 and 21:48 local = 12:41 / 12:48 ET)
 
 No order. Observer probe NOT run (not yet approved). Output in `dll_bridge/bin/diagnostic.txt`.
