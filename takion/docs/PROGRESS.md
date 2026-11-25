@@ -1,5 +1,29 @@
 # Takion phase 1 progress
 
+## Getter sweep result (2026-11-25 21:41 and 21:48 local = 12:41 / 12:48 ET)
+
+No order. Observer probe NOT run (not yet approved). Output in `dll_bridge/bin/diagnostic.txt`.
+
+Verified:
+- 11 of 117 simple getters are non-zero, identically on both objects (which are two different
+  objects with two different virtual tables): tier size 100, contract size 1, entitlement and
+  filter masks, and `GetLatestClosePriceCompact=4131668`, which decodes to **252.29** - exactly
+  the `YClose=252.29` Takion logs for AMZN. So the getters DO work, for static data.
+- `GetLastNbboPrintOrClosePrice`, `GetTCloseOrLastNbboPrintOrClosePrice` and
+  `GetMidPointOrLastOrClosePrice` all return that same close price: every one of them fell
+  back to the close, i.e. to this caller the object has no last print and no bid/ask midpoint.
+- At the same instants Takion's own print of the object shows a live quote:
+  12:41:07 `L1 243.46 40 / 243.51 240`, 12:48:53 `L1 244.03 40 / 244.12 120`.
+
+Conclusion supported by the evidence: nothing is wrong with the build or the pointer. The
+object holds static data we can read and live data we cannot see through the getters.
+Leading explanation, NOT yet verified: the values the getters return are only maintained for a
+caller that follows the security in-thread (the vendor guide's AddInThreadObserver point).
+The observer probe is the test for exactly that.
+Also seen in the Takion log: market sorter dropped at 12:42:33 and all feeds reconnected at
+12:46:23 - the connection is unstable today (relevant to the price-node design).
+
+
 ## Sixth diagnostic: class identity (2026-11-25 21:19 and 21:34 local) - and a flawed test of mine
 
 No order. Output kept as `dll_bridge/bin/diagnostic.fifth-20261125.txt`.
