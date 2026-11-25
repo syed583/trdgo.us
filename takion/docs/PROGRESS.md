@@ -1,5 +1,24 @@
 # Takion phase 1 progress
 
+## First order attempt aborted before any order: stub TLS bug (2026-11-25 12:14 UTC)
+
+- Owner approved one 10-share BUY LIMIT demo order. Bid read by the owner (244.50 x 244.99),
+  position 0, no pending orders. Bridge armed, DLL loaded, read-only check `READY`,
+  `POSITION|AMZN|0`. One signal seeded 12:10:49 UTC, stub started.
+- `connector.exe --execute-demo-limit` printed only "HTTPS unavailable" for 80 s. NO ORDER WAS
+  SENT: no connector state folder was created (no intent, no attempt), and the bridge LIMIT
+  state folder held only `bridge.lock` (no reservation, no order record).
+- Cause, proven: the stub loaded its PFX with `X509KeyStorageFlags.EphemeralKeySet`, which
+  Windows TLS cannot serve from, so every handshake was dropped. The self-test never opens a
+  socket, so this path had never run. Changed to `DefaultKeySet` (no Windows store is touched).
+  After the rebuild: TLS 1.2 handshake OK, certificate pin equals the configured pin,
+  authenticated `GET /signals` returns 200 `null`.
+- Config set back to `armed=NO` during the fix; extension unloaded by the owner.
+- With the owner's approval the expired, never-used signal was RENAMED (not deleted) to
+  `server_stub/state-limit-extended/signal.expired-unused-20261125.json`.
+- Rebuilt all three (DLL hash unchanged). Stub self-test PASS, import check PASS.
+
+
 ## Disarmed diagnostic result: runtime-verified values (2026-11-25 14:01 local)
 
 Owner loaded the DLL disarmed with `diagnostic=READ-ONLY`, removed it, no Takion error.

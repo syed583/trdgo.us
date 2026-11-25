@@ -61,7 +61,7 @@ class Stub {
                     var signal=new Signal {key=Guid.NewGuid().ToString("N"),user=cfg.user,symbol=cfg.symbol,side="BUY",quantity=Shared.Quantity(cfg),type=Shared.Profile(cfg)=="LIMIT_EXTENDED" ? "LIMIT" : "MARKET",expiresUtc=DateTime.UtcNow.AddMinutes(10).ToString("O")};
                     Shared.WriteNew(Path.Combine(stateDir,"signal.json"),signal); Shared.Log("One demo signal created; expires in ten minutes. Start stub next."); return 0;
                 }
-                var cert=new X509Certificate2(Path.Combine(Shared.Root,"server_stub","local_certificate.pfx"),cfg.certificatePassword,X509KeyStorageFlags.EphemeralKeySet);
+                var cert=new X509Certificate2(Path.Combine(Shared.Root,"server_stub","local_certificate.pfx"),cfg.certificatePassword,X509KeyStorageFlags.DefaultKeySet); // not EphemeralKeySet: Windows TLS (SChannel) cannot serve with an ephemeral key, every handshake failed
                 var listener=new TcpListener(IPAddress.Loopback,18443); listener.Start(4);
                 Shared.Log("Local stub listening at https://localhost:18443; no production connections");
                 for(;;) using(var client=listener.AcceptTcpClient()) {
