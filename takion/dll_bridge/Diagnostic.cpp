@@ -123,6 +123,31 @@ static std::string Dollars(const unsigned int& compact) {
     return s.str();
 }
 // The same conditions the order path checks before it reserves anything - read only.
+// Which class is this object really? Pure memory reads: compares the object's own virtual table with the
+// base Security table exported by TakionUtils.dll. If the quote slots still point at the base stubs, the
+// object does not implement quotes at all, and no amount of locking or waiting will make them non-zero.
+static void ClassIdentity(const char* label, const Security* security) {
+    if (!security) { Line(std::string("identity[") + label + "] NOT_FOUND"); return; }
+    void** object = *(void***)security;
+    HMODULE utils = GetModuleHandleA("TakionUtils.dll");
+    void** base = utils ? (void**)GetProcAddress(utils, "??_7Security@@6BHTB@@@") : nullptr;
+    HMODULE owner = nullptr; char name[MAX_PATH] = "?";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)object, &owner) && owner)
+        GetModuleFileNameA(owner, name, MAX_PATH);
+    std::string file = name; file = file.substr(file.find_last_of("\/") + 1);
+    std::ostringstream s; s << "identity[" << label << "] vtableModule=" << file << " baseTableFound=" << (base ? "true" : "false")
+        << " sameAsBaseTable=" << (object == base ? "true" : "false");
+    if (base && object != base) {
+        unsigned int overridden = 0; for (unsigned int i = 0; i < 398; ++i) if (object[i] != base[i]) ++overridden;
+        s << " overriddenSlots=" << overridden << "/398";
+        const unsigned int slots[] = { 95, 96, 109, 87, 115, 67, 147 };
+        const char* names[] = { "GetL1Bid", "GetL1Ask", "GetLastNbboPrintPrice", "GetL2Bid", "GetLastPrice", "GetVolume", "GetOpenPriceCompact" };
+        for (int i = 0; i < 7; ++i) s << " " << names[i] << "[" << slots[i] << "]=" << (object[slots[i]] != base[slots[i]] ? "OVERRIDDEN" : "base-stub");
+        typedef const unsigned int& (*UIntGetter)(const Security*);
+        s << " explicitSlot95=" << ((UIntGetter)object[95])(security) << " compilerCall=" << security->GetL1Bid();
+    }
+    Line(s.str());
+}
 static std::string Quotes(const char* label, const Security* security) {
     std::ostringstream s; s << " " << label << "{";
     if (!security) { s << "NOT_FOUND}"; return s.str(); }
@@ -202,6 +227,8 @@ static void CALLBACK DiagnosticTick(HWND, UINT, UINT_PTR, DWORD) {
                   << " symbolViaObject=" << stock->GetSymbol();
                 Line(g.str());
                 // Asks Takion to write ITS OWN view of this same object into the Takion log (one log entry, read-only).
+                ClassIdentity("stock", stock);
+                ClassIdentity("sorterEquity", TD_FindSortableEquityWithNoIncrementUnsubscribe(dSymbol.c_str()));
                 TD_LogSecurityState(stock);
                 Line("TD_LogSecurityState called: compare with the Takion log at this timestamp");
             }

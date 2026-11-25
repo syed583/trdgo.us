@@ -1,5 +1,32 @@
 # Takion phase 1 progress
 
+## Fourth/fifth diagnostic: Takion sees the quote, our getters do not (2026-11-25 19:17 and 19:33 local)
+
+Two more disarmed loads, output kept as `dll_bridge/bin/diagnostic.fourth-20261125.txt`. No order.
+
+Verified:
+- Our reads for AMZN, regular hours, feed connected: open, high, low, volume, L1 and L2
+  bid/ask (raw values) are ALL zero, on both loads.
+- `TD_LogSecurityState()` on the SAME pointer made Takion write, at 10:17:12-248 ET:
+  `L1 240.13 80  240.18 120  240.17 240.17  MD`, followed by a full L2 book; and at
+  10:33:13-889 ET: `L1 237.61 80  237.67 80`. So the object Takion holds has a live quote.
+- Build mismatch on the base class is RULED OUT by two offline checks:
+  the `Security` virtual table has 398 entries in our build (compiler class-layout report) and
+  398 in the running `TakionUtils.dll`; and the kind of default value returned by each slot in
+  the running DLL matches the header's declared order (113 of 114 "zero unsigned int" slots,
+  including slots 93-102 and 109 around `GetL1Bid` = slot 95).
+  (The other Takion builds on this PC - Program Files and Takion_Upgrade_x64 - have 410
+  entries: this SDK must never be used with them.)
+
+NOT established: why the virtual getters return the base default (zero) for an object Takion
+itself can print. Next read-only check added to the diagnostic: the object's real class - which
+module owns its virtual table, how many of the 398 slots it overrides, whether the quote slots
+(GetL1Bid 95, GetL1Ask 96, GetLastNbboPrintPrice 109, GetL2Bid 87, GetLastPrice 115,
+GetVolume 67, GetOpenPriceCompact 147) are overridden or still the base stubs, and the value
+from calling slot 95 explicitly versus the compiler's call.
+Rebuilt; stub self-test PASS, import check PASS. `armed=NO`, `diagnostic=READ-ONLY`.
+
+
 ## Third diagnostic: quote reads zero while the screen shows a live quote (2026-11-25 19:08 local)
 
 Third disarmed load during regular hours, output kept as
