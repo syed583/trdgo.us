@@ -186,6 +186,25 @@ static void CALLBACK DiagnosticTick(HWND, UINT, UINT_PTR, DWORD) {
                   << " GetRoundLot=" << stock->GetRoundLot();
                 Line(s.str());
             }
+            if (!dSamples) {
+                // Ground truth cross-check. Takion's own log prints Open / High / Low / Volume for this
+                // symbol; if these read zero here while Takion shows real values, this build is reading
+                // the object wrongly (build mismatch), not an empty quote.
+                const Price& open = stock->GetOpenPrice(); const Price& high = stock->GetHighPrice(); const Price& low = stock->GetLowPrice();
+                std::ostringstream g; g << std::fixed; g.precision(4);
+                g << "groundTruth[" << dSymbol << "] openCompactRaw=" << stock->GetOpenPriceCompact()
+                  << " open=" << (open.GetDollars() + (long double)open.GetDollarFraction() / Price::divider)
+                  << " high=" << (high.GetDollars() + (long double)high.GetDollarFraction() / Price::divider)
+                  << " low=" << (low.GetDollars() + (long double)low.GetDollarFraction() / Price::divider)
+                  << " volume=" << stock->GetVolume()
+                  << " L1bidRaw=" << stock->GetL1Bid() << " L1askRaw=" << stock->GetL1Ask()
+                  << " L2bidRaw=" << stock->GetL2Bid() << " L2askRaw=" << stock->GetL2Ask()
+                  << " symbolViaObject=" << stock->GetSymbol();
+                Line(g.str());
+                // Asks Takion to write ITS OWN view of this same object into the Takion log (one log entry, read-only).
+                TD_LogSecurityState(stock);
+                Line("TD_LogSecurityState called: compare with the Takion log at this timestamp");
+            }
             ++dSamples; PreSendConditions(stock);
             TD_ReleaseStock(stock);
             if (dSamples >= 10) Finish("DIAGNOSTIC COMPLETE");   // ten samples, half a second apart

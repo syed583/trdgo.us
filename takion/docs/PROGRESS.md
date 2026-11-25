@@ -1,5 +1,38 @@
 # Takion phase 1 progress
 
+## Third diagnostic: quote reads zero while the screen shows a live quote (2026-11-25 19:08 local)
+
+Third disarmed load during regular hours, output kept as
+`dll_bridge/bin/diagnostic.third-20261125.txt`. Owner read the screen at load time:
+AMZN bid 241.70, ask 241.80. No order.
+
+Verified:
+- `mdConnected=true sorterConnected=true executorConnected=false`.
+- BOTH objects (market-data stock and market-sorter equity): `isLoaded=true`, locks ok, and
+  L1 bid/ask, last NBBO print, last price, L2 bid/ask all ZERO in all ten samples.
+- Account: lock ok, position NONE, pending 0, clean check would pass.
+
+What this rules out: a stalled feed / VPN drop (the feed was connected and the screen was live),
+a busy lock, and "wrong one of the two objects".
+What it does NOT settle: why the API getters return zero. Two candidates remain:
+(a) this build reads the object wrongly (compile-flag or header mismatch with the running
+binary - the quote getters are virtual functions), or (b) the fields really are empty for an
+object nobody "follows" (the guide's AddInThreadObserver point).
+`GetRoundLot=40` is plausible for AMZN (a 40-share round lot applies to stocks priced
+$250.01-$1,000), so plain data members appear to be read correctly; that does not prove the
+virtual-function table matches.
+`executorConnected=false` is recorded but NOT understood: yesterday's manual demo orders were
+accepted (`MRef=Simu...`), so the simulator may not use that connection. To be asked/verified
+before any order.
+
+Diagnostic extended (read-only, own file): raw compact L1/L2 values, and a ground-truth
+cross-check against values Takion prints itself - open, high, low, volume - plus one
+`TD_LogSecurityState()` call, which makes Takion write ITS OWN view of the same object into the
+Takion log. If Takion logs a real bid for the object while our getters read zero, the build is
+mismatched; if Takion logs zero too, the object is genuinely empty.
+Rebuilt; stub self-test PASS, import check PASS. `armed=NO`, `diagnostic=READ-ONLY`.
+
+
 ## Second diagnostic: the API read a ZERO quote; vendor guide review (2026-11-25)
 
 Second disarmed load, 16:33:55 local (07:33:55 ET), output kept as
