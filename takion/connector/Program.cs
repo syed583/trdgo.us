@@ -72,7 +72,7 @@ class Connector {
                         }
                         if(state=="NOT_READY") { Shared.Log("Waiting for configured simulation account"); Thread.Sleep(2000); continue; }
                         string[] f=state.Split('|');
-                        if(f.Length!=8 || f[0]!=intent.key || f[1]!=intent.symbol) throw new Exception("Bridge rejected request or returned unmatched state; stopped");
+                        if(f.Length!=8 || f[0]!=intent.key || f[1]!=intent.symbol) throw new Exception((state.StartsWith("ERROR|") ? "Bridge refused: "+state : "Bridge returned unmatched state")+"; stopped");
                         Shared.Log("Order "+intent.key+": "+f[2]);
                         Shared.Log(Bridge("POSITION"));
                         if(f[2]=="FILLED") {

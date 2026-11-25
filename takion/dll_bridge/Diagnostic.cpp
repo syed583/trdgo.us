@@ -20,12 +20,14 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <iomanip>
 
 static std::string dDirectory, dAccount, dSymbol, dDestination, dRouting;
 static UINT_PTR dTimer = 0;
 static DWORD dThread = 0;
 static unsigned int dTicks = 0;
 static bool dStaticDone = false;
+static unsigned int dSamples = 0;
 
 static std::string DIni(const char* name) {
     char buffer[512] = {};
@@ -112,6 +114,37 @@ static void StaticFacts() {
         Line(all.str());
     }
 }
+static std::string Dollars(const unsigned int& compact) {
+    Price price(compact);
+    std::ostringstream s; s << std::fixed;
+    s.precision(4);
+    s << (static_cast<long double>(price.GetDollars()) + static_cast<long double>(price.GetDollarFraction()) / Price::divider)
+      << (price.isZero() ? "(ZERO)" : "");
+    return s.str();
+}
+// The same conditions the order path checks before it reserves anything - read only.
+static void PreSendConditions(Security* stock) {
+    std::ostringstream s;
+    s << "presend[" << dSymbol << "] sample=" << dSamples << " isLoaded=" << (stock->isLoaded() ? "true" : "false");
+    if (stock->LockInquiryLevel1()) {
+        const unsigned int bid = stock->GetL1Bid(), ask = stock->GetL1Ask(), last = stock->GetLastNbboPrintPrice();
+        stock->UnlockInquiryLevel1();
+        s << " level1Lock=ok bid=" << Dollars(bid) << " ask=" << Dollars(ask) << " lastNbboPrint=" << Dollars(last);
+    } else s << " level1Lock=BUSY";
+    Account* account = dAccount.empty() ? nullptr : TD_FindAccount(dAccount.c_str());
+    if (!account) s << " account=NOT_FOUND";
+    else if (!account->LockInquiry()) s << " accountLock=BUSY";
+    else {
+        const Position* position = account->FindPosition(stock);
+        const int size = position ? position->GetSize() : 0;
+        const unsigned int pendingBuy = account->GetPendingBuyShares(), pendingSell = account->GetPendingSellShares();
+        account->UnlockInquiry();
+        s << " accountLock=ok position=" << (position ? std::to_string(size) : std::string("NONE"))
+          << " pendingBuyShares=" << pendingBuy << " pendingSellShares=" << pendingSell
+          << " wouldPassCleanCheck=" << ((size == 0 && pendingBuy == 0 && pendingSell == 0) ? "true" : "false");
+    }
+    Line(s.str());
+}
 static void CALLBACK DiagnosticTick(HWND, UINT, UINT_PTR, DWORD) {
     AFX_MANAGE_STATE(AfxGetStaticModuleState());
     try {
@@ -127,13 +160,18 @@ static void CALLBACK DiagnosticTick(HWND, UINT, UINT_PTR, DWORD) {
         // Symbol: FIND only. No subscription is created by this DLL; the symbol must
         // already be open in a Takion window.
         ++dTicks;
-        const Security* stock = TD_FindStock(dSymbol.c_str());
+        Security* stock = TD_FindStock(dSymbol.c_str());
         if (stock && stock->isLoaded()) {
-            std::ostringstream s;
-            s << "symbol[" << dSymbol << "].loaded=true isRoundLotsOnly=" << (stock->isRoundLotsOnly() ? "true" : "false")
-              << " GetRoundLot=" << stock->GetRoundLot();
+            if (!dSamples) {
+                std::ostringstream s;
+                s << "symbol[" << dSymbol << "].loaded=true isRoundLotsOnly=" << (stock->isRoundLotsOnly() ? "true" : "false")
+                  << " GetRoundLot=" << stock->GetRoundLot();
+                Line(s.str());
+            }
+            ++dSamples; PreSendConditions(stock);
             TD_ReleaseStock(stock);
-            Line(s.str()); Finish("DIAGNOSTIC COMPLETE"); return;
+            if (dSamples >= 10) Finish("DIAGNOSTIC COMPLETE");   // ten samples, half a second apart
+            return;
         }
         if (stock) TD_ReleaseStock(stock);
         if (dTicks == 1) Line("symbol[" + dSymbol + "] not loaded yet; open it in a Takion window. Waiting up to 120 s.");
@@ -152,7 +190,7 @@ bool DiagnosticHandled() {
     dDestination = DIni("diagnosticDestination"); if (dDestination.empty()) dDestination = "NSDQ";
     dRouting = DIni("diagnosticRouting"); if (dRouting.empty()) dRouting = "ProA";
     if (dSymbol.empty() || dSymbol.size() > 10) { Line("diagnostic refused: symbol missing in bridge.local.ini"); return true; }
-    dThread = GetCurrentThreadId(); dTicks = 0; dStaticDone = false;
+    dThread = GetCurrentThreadId(); dTicks = 0; dSamples = 0; dStaticDone = false;
     dTimer = SetTimer(nullptr, 0, 500, DiagnosticTick);
     if (!dTimer) Line("diagnostic refused: timer could not be created");
     return true;

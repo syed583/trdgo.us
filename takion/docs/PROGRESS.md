@@ -1,5 +1,26 @@
 # Takion phase 1 progress
 
+## Second attempt refused by the bridge before any order (2026-11-25 12:24 UTC)
+
+- After the stub fix: armed, DLL loaded, `READY`, `POSITION|AMZN|0`, signal seeded 12:24:00,
+  `connector.exe --execute-demo-limit` -> `STOP: Bridge rejected request or returned unmatched
+  state`. NO ORDER WAS SENT: zero ORDER_SENT / ORDER UPDATE lines in `Takion_JZZZ_112526.log`,
+  and the bridge LIMIT state folder still holds only `bridge.lock` (no reservation).
+- Which pre-reservation check refused is NOT known - the connector did not print the bridge's
+  text. The owner did not report a bid for this attempt and Takion's log shows its
+  HistoricalPrint connection failing around that minute; a missing bid is a guess only.
+- The owner's order approval is treated as USED. A fresh approval is required for any attempt.
+- Config back to `armed=NO`; stub stopped and extension removed by the owner.
+- With the owner's approval, renamed (not deleted), suffix `20261125-refused-nothing-sent`:
+  connector `intent.json` and `submission-attempt.json`, stub `signal.json`.
+- Connector now prints the bridge's exact refusal (`Bridge refused: ERROR|...`).
+- Diagnostic extended (still its own file, no order path): ten samples half a second apart of
+  the pre-send conditions - isLoaded, L1 lock, bid / ask / last NBBO print, account lock,
+  position, pending buy and sell shares, and whether the clean-account check would pass.
+- Rebuilt; stub self-test PASS, import check PASS. `diagnostic=READ-ONLY` re-added with
+  `armed=NO`. First diagnostic output kept as `diagnostic.first-20261125.txt`.
+
+
 ## First order attempt aborted before any order: stub TLS bug (2026-11-25 12:14 UTC)
 
 - Owner approved one 10-share BUY LIMIT demo order. Bid read by the owner (244.50 x 244.99),
