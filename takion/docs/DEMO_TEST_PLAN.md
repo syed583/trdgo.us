@@ -14,7 +14,7 @@ opens no socket and has no reachable order path; it only writes
 1. Takion 1.0.8.129 x64 running, DEMO login, VPN connected.
 2. Open AMZN in a Takion window so the symbol is loaded. Do not press any order hotkey.
 3. Right-click the main bar -> New Extension. In the extension window right-click -> Add ->
-   select `takion\dll_bridgein\TakionBridge.dll`. Keep Make Auto OFF.
+   select `takion/dll_bridge/bin/TakionBridge.dll`. Keep Make Auto OFF.
 4. Wait 10 seconds (up to 2 minutes if AMZN was not open), then unload the extension
    (select it -> Remove) and paste the contents of `diagnostic.txt`.
 5. Do not run the connector or the stub. Do not change `armed`.
