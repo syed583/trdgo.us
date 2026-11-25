@@ -118,7 +118,8 @@ static std::string Submit(const std::vector<std::string>& fields) {
     // consume the one-order allowance. MARKET_DAY reads nothing here, exactly as before.
     Price zero, bid, ask, last, limitPrice; SignedPrice offset;
     if (profile == "LIMIT_EXTENDED") {
-        if (!stock->LockInquiryLevel1()) { TD_ReleaseStock(stock); return "ERROR|LEVEL1_BUSY"; }
+        // One-off read: wait for the lock, as the vendor guide and sample do, instead of failing as busy.
+        stock->LockInquiryWaitLevel1();
         bid = Price(stock->GetL1Bid()); ask = Price(stock->GetL1Ask()); last = Price(stock->GetLastNbboPrintPrice());
         stock->UnlockInquiryLevel1();
         // The verified BUY command is BidBoxClose. Never send a zero-price limit order.

@@ -1,5 +1,51 @@
 # Takion phase 1 progress
 
+## Second diagnostic: the API read a ZERO quote; vendor guide review (2026-11-25)
+
+Second disarmed load, 16:33:55 local (07:33:55 ET), output kept as
+`dll_bridge/bin/diagnostic.second-20261125.txt`. No order.
+
+Verified:
+- Ten samples over five seconds, all identical: `isLoaded=true`, Level1 lock ok,
+  **bid 0, ask 0, last NBBO print 0**; account lock ok, position 0, pending buy/sell 0,
+  clean-account check would pass.
+- So the only pre-send check that fails is the bid. The 12:24 UTC refusal was therefore almost
+  certainly `ERROR|NO_BID` (the connector of that run did not print it, so not proven).
+- Takion log, same day (log clock = ET): MarketData and MarketSorter connected 03:23 / 03:27,
+  both `DisconnectedFrom` at 07:35:28, reconnected 09:53:21. HistoricalPrint started failing at
+  07:24:15, right after a `SystemTimeChange` at 07:24:12. AMZN's subscription snapshot at
+  03:23:31 (before pre-market) was `Bid=0.00 Ask=0.00 Last=0.00`; the snapshot after the
+  reconnect at 09:55:40 was `Bid=239.02 Ask=239.05`.
+- NOT established: why the API value was zero at 07:33 while the feed still showed as connected.
+  Candidates: the feed had already stalled at 07:24 (VPN idle drop, detected 07:35); or the
+  object returned by `TD_FindStock` is not the one carrying the quote the window shows (a
+  symbol can have a market-data "stock" and a market-sorter "equity").
+- Yesterday's manual `BidBoxClose` orders were priced at the **L2** bid, not the L1 bid:
+  `L2=255.32x255.84 L1=255.50x255.84`, order price 255.32. The bridge uses the L1 bid. Which
+  one the test should use is the owner's decision; nothing changed.
+
+Vendor "Starters Guide" (R2, 2015) checked against the bridge:
+1. Locking - the bridge used the NON-waiting `LockInquiryLevel1()` and returned
+   `LEVEL1_BUSY` on failure. The guide and the sample use the waiting form for a one-off read.
+   Changed to `LockInquiryWaitLevel1()` (LIMIT profile only). The lock was NOT the cause today:
+   it succeeded in all ten samples.
+2. Observer / subscription - the order path calls `TD_ObtainStock(symbol, true)` and reads the
+   bid in the same call if `isLoaded()`; it adds no in-thread observer to the security and does
+   not wait for a first quote. It CAN read a zero bid, and today it did (refused safely as
+   NO_BID). Whether following the security with `AddInThreadObserver` is required for the L1
+   fields to fill is not verified.
+3. The guide says API trades do not appear in the Takion application. Evidence for any order
+   is therefore the Takion log file and the bridge's own execution callback, never the windows.
+4. VPN drops after 30 minutes of inactivity - recorded for the price-node design: a feed can
+   look connected while stale or empty, so any price source needs its own freshness check and
+   reconnect handling, and an order must never be priced from an unverified quote.
+
+Diagnostic extended again (read-only, own file): connection flags (market data, market sorter,
+executor) and, for BOTH the stock object and the market-sorter equity object, L1 bid/ask, last
+NBBO print, last price, L2 bid/ask. Rebuilt; stub self-test PASS, import check PASS.
+`armed=NO`, `diagnostic=READ-ONLY`.
+
+
 ## Second attempt refused by the bridge before any order (2026-11-25 12:24 UTC)
 
 - After the stub fix: armed, DLL loaded, `READY`, `POSITION|AMZN|0`, signal seeded 12:24:00,

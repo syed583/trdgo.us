@@ -123,14 +123,32 @@ static std::string Dollars(const unsigned int& compact) {
     return s.str();
 }
 // The same conditions the order path checks before it reserves anything - read only.
+static std::string Quotes(const char* label, const Security* security) {
+    std::ostringstream s; s << " " << label << "{";
+    if (!security) { s << "NOT_FOUND}"; return s.str(); }
+    s << "isLoaded=" << (security->isLoaded() ? "true" : "false");
+    if (security->LockInquiryLevel1()) {
+        const unsigned int bid = security->GetL1Bid(), ask = security->GetL1Ask(), nbbo = security->GetLastNbboPrintPrice(), last = security->GetLastPrice();
+        security->UnlockInquiryLevel1();
+        s << " L1lock=ok L1bid=" << Dollars(bid) << " L1ask=" << Dollars(ask) << " lastNbboPrint=" << Dollars(nbbo) << " lastPrice=" << Dollars(last);
+    } else s << " L1lock=BUSY";
+    if (security->LockInquiryLevel2()) {
+        const unsigned int bid = security->GetL2Bid(), ask = security->GetL2Ask();
+        security->UnlockInquiryLevel2();
+        s << " L2lock=ok L2bid=" << Dollars(bid) << " L2ask=" << Dollars(ask);
+    } else s << " L2lock=BUSY";
+    s << "}"; return s.str();
+}
+// The same conditions the order path checks before it reserves anything - read only.
+// Two objects can exist for one symbol: the market-data "stock" and the market-sorter "equity".
 static void PreSendConditions(Security* stock) {
     std::ostringstream s;
-    s << "presend[" << dSymbol << "] sample=" << dSamples << " isLoaded=" << (stock->isLoaded() ? "true" : "false");
-    if (stock->LockInquiryLevel1()) {
-        const unsigned int bid = stock->GetL1Bid(), ask = stock->GetL1Ask(), last = stock->GetLastNbboPrintPrice();
-        stock->UnlockInquiryLevel1();
-        s << " level1Lock=ok bid=" << Dollars(bid) << " ask=" << Dollars(ask) << " lastNbboPrint=" << Dollars(last);
-    } else s << " level1Lock=BUSY";
+    s << "presend[" << dSymbol << "] sample=" << dSamples
+      << " mdConnected=" << (TD_IsMarketDataConnected() ? "true" : "false")
+      << " sorterConnected=" << (TD_IsMarketSorterConnected() ? "true" : "false")
+      << " executorConnected=" << (TD_IsExecutorConnected() ? "true" : "false");
+    s << Quotes("stock", stock);
+    s << Quotes("sorterEquity", TD_FindSortableEquityWithNoIncrementUnsubscribe(dSymbol.c_str()));
     Account* account = dAccount.empty() ? nullptr : TD_FindAccount(dAccount.c_str());
     if (!account) s << " account=NOT_FOUND";
     else if (!account->LockInquiry()) s << " accountLock=BUSY";
