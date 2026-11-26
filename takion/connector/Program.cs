@@ -47,7 +47,7 @@ class Connector {
                 cfg=Shared.Load(); ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
                 bool execute=args.Length==1 && (args[0]=="--execute-demo-one-share" || args[0]=="--execute-demo-limit" );
                 if(execute && ((args[0]=="--execute-demo-one-share" && Shared.Profile(cfg)!="MARKET_DAY") || (args[0]=="--execute-demo-limit" && Shared.Profile(cfg)!="LIMIT_EXTENDED"))) throw new Exception("Execution flag does not match configured profile");
-                if(!execute) { Shared.Log("Read-only bridge check: "+Bridge("STATUS")); Shared.Log(Bridge("POSITION")); return 0; }
+                if(!execute) { Shared.Log("Read-only bridge check: "+Bridge("STATUS")); Shared.Log(Bridge("POSITION")); for(int i=0;i<5;i++) { Shared.Log(Bridge("QUOTE")); Thread.Sleep(1000); } return 0; }
                 string stateDirectory=Path.Combine(Shared.Root,"connector",Shared.Profile(cfg)=="LIMIT_EXTENDED" ? "state-limit-extended" : "state");
                 string path=Path.Combine(stateDirectory,"intent.json");
                 Signal intent=File.Exists(path)?Shared.Read<Signal>(path):null;

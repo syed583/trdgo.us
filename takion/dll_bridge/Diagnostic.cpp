@@ -268,8 +268,8 @@ static void CALLBACK DiagnosticTick(HWND, UINT, UINT_PTR, DWORD) {
                         + " sameVirtualTable=" + ((equity && *(void***)stock == *(void***)equity) ? "true" : "false"));
                 }
                 if (dFollow && !dFollowed) {
-                    dFollowed = TD_ObtainStock(dSymbol.c_str(), true);
-                    if (dFollowed) { dFollowed->AddInThreadObserver(&dObserver); Line("follow: subscribed and in-thread observer added"); }
+                    dFollowed = TD_ObtainStock(dSymbol.c_str(), false);   // vendor sample sequence
+                    if (dFollowed) { dFollowed->AddObserver(&dObserver); dFollowed->Subscribe(); Line("follow: ordinary observer added and Subscribe() called (vendor sample sequence)"); }
                     else Line("follow: TD_ObtainStock returned null");
                 }
                 TD_LogSecurityState(stock);
@@ -293,7 +293,7 @@ static void CALLBACK DiagnosticTick(HWND, UINT, UINT_PTR, DWORD) {
 
 static void Unfollow() {
     if (!dFollowed) return;
-    dFollowed->RemoveInThreadObserver(&dObserver); TD_ReleaseStock(dFollowed); dFollowed = nullptr;
+    dFollowed->RemoveObserver(&dObserver); TD_ReleaseStock(dFollowed); dFollowed = nullptr;
     Line("follow: observer removed and stock released");
 }
 // Returns true when the diagnostic key is present: the caller must then do nothing else.

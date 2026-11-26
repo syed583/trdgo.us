@@ -32,6 +32,18 @@ static ULONGLONG peerStarted = 0;
 static std::string incoming, outgoing;
 static bool fatal = false, armed = false;
 static HANDLE stateLock = INVALID_HANDLE_VALUE;
+// Winsock is process-wide and reference counted. Takion uses it for its own connections, so this DLL may
+// only call WSACleanup after ITS OWN successful WSAStartup. An unmatched WSACleanup on unload tore down
+// Takion's sockets and crashed it five seconds later (five times on 2026-11-25).
+static bool wsaStarted = false;
+// LIMIT_EXTENDED quote, kept the way the vendor sample does it: ordinary observer + Subscribe(), values
+// copied on the Level 1 update message on the main thread. Nothing waits on a lock.
+static Security* quoteStock = nullptr;
+static unsigned int quoteBid = 0, quoteAsk = 0, quoteLast = 0, quoteUpdates = 0;
+static ULONGLONG quoteTick = 0;
+static const ULONGLONG quoteMaxAgeMs = 15000;
+// Optional owner-typed limit price for the single acceptance test (limitPrice=NNN.NN in the private ini).
+static bool manualPriceSet = false; static unsigned int manualDollars = 0, manualCents = 0;
 
 static std::vector<std::string> Split(const std::string& s) {
     std::vector<std::string> v; std::istringstream in(s); std::string item;
@@ -94,6 +106,38 @@ class FillObserver : public Observer {
     }
 };
 static FillObserver observer;
+static long double Dollars(const Price& p) { return static_cast<long double>(p.GetDollars()) + static_cast<long double>(p.GetDollarFraction()) / Price::divider; }
+class QuoteObserver : public Observer {
+    void Notify(const Message* message, const Observable*, const Message*) override {
+        try {
+        if (GetCurrentThreadId() != ownerThread || !quoteStock || !message || message->m_type != TM_STOCK_UPDATE_LEVEL1) return;
+        // Non-waiting lock, as in the sample: if it is busy another update follows immediately.
+        if (!quoteStock->LockInquiryLevel1()) return;
+        quoteBid = quoteStock->GetL1Bid(); quoteAsk = quoteStock->GetL1Ask(); quoteLast = quoteStock->GetLastNbboPrintPrice();
+        quoteStock->UnlockInquiryLevel1();
+        quoteTick = GetTickCount64(); ++quoteUpdates;
+        } catch (...) {}
+    }
+};
+static QuoteObserver quoteObserver;
+static void FollowQuote() {
+    if (quoteStock || profile != "LIMIT_EXTENDED") return;
+    // Vendor sample sequence (SampleDialogSettingMarketData.cpp): obtain without subscribing, add the
+    // ordinary observer, Subscribe(), release the obtain reference.
+    Security* stock = TD_ObtainStock(allowedSymbol.c_str(), false);
+    if (!stock) return;
+    quoteStock = stock; quoteStock->AddObserver(&quoteObserver); quoteStock->Subscribe(); TD_ReleaseStock(quoteStock);
+}
+static std::string QuoteText() {
+    if (profile != "LIMIT_EXTENDED") return "QUOTE|NOT_USED_BY_PROFILE";
+    if (!quoteStock) return "QUOTE|NOT_FOLLOWED";
+    std::ostringstream s; s << std::fixed << std::setprecision(4) << "QUOTE|" << allowedSymbol
+        << "|bid=" << Dollars(Price(quoteBid)) << "|ask=" << Dollars(Price(quoteAsk)) << "|last=" << Dollars(Price(quoteLast))
+        << "|updates=" << quoteUpdates << "|ageMs=" << (quoteTick ? std::to_string(GetTickCount64() - quoteTick) : std::string("NEVER"))
+        << "|loaded=" << (quoteStock->isLoaded() ? "true" : "false")
+        << "|manualPrice=" << (manualPriceSet ? std::to_string(manualDollars) + "." + (manualCents < 10 ? "0" : "") + std::to_string(manualCents) : std::string("none"));
+    return s.str();
+}
 
 static std::string Submit(const std::vector<std::string>& fields) {
     if (fields.size() != 4 || !std::regex_match(fields[2], std::regex("[a-f0-9]{32}")) || fields[3] != allowedSymbol) return "ERROR|INVALID_ORDER";
@@ -118,13 +162,25 @@ static std::string Submit(const std::vector<std::string>& fields) {
     // consume the one-order allowance. MARKET_DAY reads nothing here, exactly as before.
     Price zero, bid, ask, last, limitPrice; SignedPrice offset;
     if (profile == "LIMIT_EXTENDED") {
-        // One-off read: wait for the lock, as the vendor guide and sample do, instead of failing as busy.
-        stock->LockInquiryWaitLevel1();
-        bid = Price(stock->GetL1Bid()); ask = Price(stock->GetL1Ask()); last = Price(stock->GetLastNbboPrintPrice());
-        stock->UnlockInquiryLevel1();
-        // The verified BUY command is BidBoxClose. Never send a zero-price limit order.
-        if (bid.isZero()) { TD_ReleaseStock(stock); return "ERROR|NO_BID"; }
-        limitPrice = bid;
+        // Values come from the Level 1 update messages (see QuoteObserver); nothing is read or waited for here.
+        bid = Price(quoteBid); ask = Price(quoteAsk); last = Price(quoteLast);
+        const bool fresh = quoteTick && quoteBid && GetTickCount64() - quoteTick <= quoteMaxAgeMs;
+        if (manualPriceSet) {
+            // Owner-typed price. Typo guard against data this DLL can read on this login: the latest close.
+            const unsigned int closeCompact = stock->GetLatestClosePriceCompact();
+            if (!closeCompact) { TD_ReleaseStock(stock); return "ERROR|NO_REFERENCE_CLOSE"; }
+            const long double reference = Dollars(Price(closeCompact)), typed = manualDollars + manualCents / 100.0L;
+            if (typed < reference * 0.90L || typed > reference * 1.10L) { TD_ReleaseStock(stock); return "ERROR|MANUAL_PRICE_OUTSIDE_10_PERCENT_OF_CLOSE"; }
+            // A BUY limit above the ask would trade like a market order. Refuse when a live ask is known.
+            if (fresh && quoteAsk && typed > Dollars(ask)) { TD_ReleaseStock(stock); return "ERROR|MANUAL_PRICE_ABOVE_ASK"; }
+            limitPrice = Price(manualDollars, manualCents * (Price::divider / 100));
+        } else {
+            // The verified BUY command is BidBoxClose. Never send a zero-price or stale-priced limit order.
+            if (!quoteTick || !quoteBid) { TD_ReleaseStock(stock); return "ERROR|NO_BID"; }
+            if (!fresh) { TD_ReleaseStock(stock); return "ERROR|STALE_QUOTE"; }
+            limitPrice = bid;
+        }
+        if (limitPrice.isZero()) { TD_ReleaseStock(stock); return "ERROR|ZERO_PRICE"; }
     }
     // Durable reservation BEFORE calling SendOrder. Any crash after this point
     // permanently consumes the one-order allowance; never automatically resend.
@@ -156,6 +212,7 @@ static std::string Request(const std::string& request) {
         return "POSITION|" + allowedSymbol + "|" + value;
     }
     if (fields[1] == "STATUS") return key.empty() ? (DemoReady() ? "READY" : "NOT_READY") : State();
+    if (fields[1] == "QUOTE") return QuoteText();
     if (fields[1] == "ORDER") return Submit(fields);
     return "ERROR|UNKNOWN_COMMAND";
 }
@@ -171,6 +228,7 @@ static void CALLBACK Tick(HWND, UINT, UINT_PTR, DWORD) {
             account = current;
             if (account) account->AddObserver(&observer);
         }
+        FollowQuote();
         if (peer == INVALID_SOCKET) {
             peer = accept(listener, nullptr, nullptr);
             if (peer == INVALID_SOCKET) return;
@@ -234,6 +292,14 @@ BRIDGE_EXPORT void WINAPI ExtensionInitialize() {
                 !UInt(Ini("limitTifMilliseconds"), limitTifMilliseconds) || limitTifMilliseconds != 20000) return;
             routingName = U_RepresentStringAsUnsignedNumber<unsigned int>(routingNameText.c_str());
             if (!routingName) return;
+            const std::string manual = Ini("limitPrice");
+            if (!manual.empty()) {
+                std::smatch parts;
+                if (!std::regex_match(manual, parts, std::regex("([0-9]{1,5})\\.([0-9]{2})"))) return;   // refuse to start on a malformed price
+                manualDollars = (unsigned int)std::stoul(parts[1].str()); manualCents = (unsigned int)std::stoul(parts[2].str());
+                if (!manualDollars && !manualCents) return;
+                manualPriceSet = true;
+            }
         } else return;
         stateDirectory = directory + (profile == "LIMIT_EXTENDED" ? "state-limit-extended/" : "state/");
         CreateDirectoryA(stateDirectory.c_str(), nullptr);
@@ -247,6 +313,7 @@ BRIDGE_EXPORT void WINAPI ExtensionInitialize() {
             if (status != "FILLED" && status != "REJECTED") status="RECONCILE";
         } else if (GetFileAttributesA((stateDirectory + "reserved.txt").c_str()) != INVALID_FILE_ATTRIBUTES) { fatal = true; return; }
         WSADATA data; if (WSAStartup(MAKEWORD(2,2), &data)) return;
+        wsaStarted = true;
         listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         BOOL exclusive=TRUE; setsockopt(listener,SOL_SOCKET,SO_EXCLUSIVEADDRUSE,(char*)&exclusive,sizeof(exclusive));
         sockaddr_in address = {}; address.sin_family=AF_INET; address.sin_port=htons(17891); address.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
@@ -262,5 +329,6 @@ BRIDGE_EXPORT void WINAPI ExtensionTerminate() {
     if (account && TD_FindAccount(accountId.c_str()) == account) account->RemoveObserver(&observer);
     account=nullptr; ClosePeer(); if (listener!=INVALID_SOCKET) closesocket(listener); listener=INVALID_SOCKET;
     if (stateLock!=INVALID_HANDLE_VALUE) CloseHandle(stateLock); stateLock=INVALID_HANDLE_VALUE;
-    WSACleanup();
+    if (quoteStock) { quoteStock->RemoveObserver(&quoteObserver); quoteStock = nullptr; }
+    if (wsaStarted) { WSACleanup(); wsaStarted = false; }
 }

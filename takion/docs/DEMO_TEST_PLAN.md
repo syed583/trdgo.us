@@ -1,5 +1,19 @@
 # Phase 1 demo acceptance checkpoints
 
+## Friday 2026-11-27 pre-market plan (13:00 Dubai = 04:00 ET) - armed=NO, no order
+
+A. Vendor sample (Takion's own code): load `sdk/ExtensionOutput/ExtensionSample/x64/Release/
+   ExtensionSample.dll`, open MarketData -> "Level1, Level2", enter AMZN, watch Bid/Ask for 20 s,
+   screenshot, unload. Touch no Order tab and no "Simulate..." tab.
+B. Our bridge, disarmed: load `dll_bridge/bin/TakionBridge.dll`, run `connector.exe` (no flag),
+   paste its 7 lines (READY, POSITION, five QUOTE lines), unload.
+C. Crash check: load and unload our bridge a second time in the same Takion session, wait 15 s.
+   Takion must stay up.
+Result table: sample live + bridge live -> ready to ask for the one order. Sample live + bridge
+zero -> compare further. Sample zero -> demo login gives extensions no quotes; use the manual
+price option for the acceptance test.
+
+
 ## 0. Read-only diagnostic load (approved 2026-11-25: disarmed load only, no order)
 
 Vendor-confirmed: AMZN minimum on this demo route is 10 shares, so the LIMIT_EXTENDED

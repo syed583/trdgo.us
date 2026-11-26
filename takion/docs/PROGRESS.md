@@ -1,5 +1,65 @@
 # Takion phase 1 progress
 
+## Takion crashes on 2026-11-25: caused by OUR bridge (root cause found and fixed) - 2026-11-26
+
+Owner reported: Takion often freezes and closes after adding the DLL. Read-only investigation.
+
+Evidence:
+- Windows Application log: five `Takion.exe` crashes on 2026-11-25 at 16:35:33, 19:18:49,
+  21:29:25, 21:42:39, 22:03:21 local. Faulting module `ucrtbase.dll`, exception `0xc0000409`,
+  fast-fail code 7 (= `abort()`), called from Takion.exe's own code. Five dumps in
+  `%LOCALAPPDATA%\CrashDumps` (`Takion.exe.31420/19316/19904/2844/36628.dmp`).
+- In every dump `TakionBridge.dll` is NOT loaded and appears in the unloaded-module list.
+  `ExtensionSample.dll` is in none of them: it was loaded once (13:18 ET) and did not crash.
+- Takion's log for each of the five: in the same millisecond as
+  `Unloaded Takion Extension ...TakionBridge.dll`, Takion logs `DisconnectedFrom` /
+  `OnSocketReleased` for its MarketData, MarketSorter and HistoricalPrint connections, and five
+  seconds later `Crash in MainThread ... ExceptionCode 3765269347` (0xE06D7363, a C++ exception).
+- The five other unloads that day that did NOT crash have no socket-release line at all.
+- It was always the SECOND diagnostic-mode unload within one Takion session.
+
+Root cause (in our code): `ExtensionTerminate` called `WSACleanup()` unconditionally. In
+diagnostic mode (and on any early return from initialisation) the bridge never called
+`WSAStartup()`. Winsock is reference-counted per PROCESS, so each such unload removed one of
+TAKION's references; the second one shut Winsock down for the whole process, Takion's sockets
+died, and it aborted. The unconditional cleanup was in the original bridge; my diagnostic mode,
+which returns before `WSAStartup`, is what triggered it. Fixed: cleanup only after our own
+successful startup (`wsaStarted`).
+
+CORRECTIONS to earlier entries, which blamed the network:
+- The market-data/market-sorter disconnect at 07:35:28 ET and the "market sorter dropped at
+  12:42:33, feeds reconnected 12:46:23" were NOT a VPN drop or an unstable connection. They
+  were this bug (our unload) followed by the owner restarting Takion.
+- "A stalled feed" as an explanation for the 07:33 zero quote was already ruled out later; it
+  is doubly withdrawn now. (The HistoricalPrint failures from 07:24:15 are separate and
+  unexplained.)
+
+## Bridge changes after the crash analysis (2026-11-26)
+
+1. Main-thread blocking review. Sockets were already non-blocking and polled from a 50 ms
+   timer; the diagnostic uses timers, never sleeps. The one wait was `LockInquiryWaitLevel1()`
+   (added 2026-11-25). It is removed: no waiting lock, no sleep and no blocking socket call
+   remains in `Bridge.cpp` or `Diagnostic.cpp`. SDK calls stay on the main thread, as the SDK
+   requires.
+2. Quote sequence = the vendor sample's (LIMIT_EXTENDED only; MARKET_DAY untouched):
+   `TD_ObtainStock(symbol, false)` -> `AddObserver` (ordinary) -> `Subscribe()` ->
+   `TD_ReleaseStock`; bid / ask / last are copied on `TM_STOCK_UPDATE_LEVEL1` inside the
+   non-waiting Level1 lock, on the main thread. The order path only uses those cached values
+   and refuses with `NO_BID` (never received) or `STALE_QUOTE` (older than 15 s).
+   New read-only command `QUOTE`; `connector.exe` with no flag now prints it five times.
+   The diagnostic's optional observer probe uses the same sequence.
+3. Manual price (single acceptance test): optional `limitPrice=NNN.NN` in the private ini.
+   When set, that price is sent instead of the API bid. Guards kept and added: must be within
+   10% of the latest close (a value this login can read), refused if above a known live ask,
+   malformed value = the bridge does not start. All other guards (demo, armed, one order,
+   clean account, reservation) unchanged. NOT set in the config.
+4. Rebuilt. Stub self-test PASS, import check PASS, connector config check reaches
+   "connection refused" (DLL not loaded) as expected. `armed=NO`.
+
+NOT verified: that the crash is gone (needs two load/unload cycles in one Takion session), and
+that the sample sequence delivers quotes on this login (needs the Friday test).
+
+
 ## Vendor sample built; how the sample reads quotes and sends orders (2026-11-25)
 
 Owner: Takion's answers will take 1-2 weeks; find out ourselves. DEMO only, armed=NO.
