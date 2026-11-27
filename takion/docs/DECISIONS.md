@@ -11,3 +11,14 @@
 - App auto trade stays OFF; order switches and kill switch unchanged.
 - Owner reports Takion confirmed in writing that read-only checks on JSUH are allowed. Orders NOT approved.
 - The TD_IsSimulation() question still goes to Takion. Until answered it is not relied on as a safety guard.
+
+## 2026-11-27 - owner decision: exits, live bid/ask, log panel (plan only; nothing built, no order)
+1. Every Takion trade exits by the Strategy Trades rules: score exit (15 points), target, stop (with the breakeven
+   move), and the market-close exit 15 minutes before the close (15:45 New York; 12:45 on early-close days), run on
+   the live Takion bid/ask.
+2. Strategy Trades shows entry bid/ask and live bid/ask from that user's own Takion account; same P&L formulas, only
+   the quote source changes.
+3. Per-user log panel (accepted, sent, filled, time, price, live open state). Close from the site only if it is
+   reliable, else monitor with "close manually in Takion". Close action NOT built until the owner approves it.
+4. Strict close-time exit; red warning and owner alert if it cannot run; no entry without a fresh quote.
+Details, differences from paper and open questions: docs/TAKION_USER_CONNECT_PLAN.md section 9.

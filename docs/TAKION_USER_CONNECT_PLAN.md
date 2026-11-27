@@ -1,6 +1,6 @@
 # Takion: VPS quotes, user-connected trading, per-symbol history - PLAN ONLY
 
-Written 2026-11-27. Nothing here is built. No order is placed, nothing is armed, no live trading, until the owner
+Written 2026-11-27 (section 9 added the same day; where they differ, section 9 wins). Nothing here is built. No order is placed, nothing is armed, no live trading, until the owner
 approves each step.
 
 ## 0. Read this first: five things that change the plan
@@ -284,3 +284,139 @@ through the SDK and use by other users; a "no" to any of these changes the desig
 - O8. Alert channel (WhatsApp, Telegram, email) and who else is alerted.
 - O9. Which account feeds quotes on the VPS, and can it stay logged in while you also trade elsewhere?
 - O10. Pre-market and after-hours **trading** as well as quotes, or quotes only?
+
+## 9. Owner decision 2026-11-27: exits, live bid/ask, log panel (PLAN ONLY)
+
+This section replaces any earlier text it contradicts (section 0 item 5 on exits, question O2). Nothing is built.
+
+### 9.1 Exit rules that exist in Strategy Trades today (read from the code)
+
+Source: `backend/demo_trade_service.py`, `backend/paper_fills.py`, `backend/tab_settings.py` (`PAPER_EXECUTION`),
+`backend/market_calendar.py`; workflow mode `legacy`. Read in the repository, not on the server.
+
+| Rule | Strategy Trades (paper) | Takion copy |
+|---|---|---|
+| Stop | LONG: price <= stop. SHORT: price >= stop. Level = board stop (0.5 ATR) re-based on the entry | same level; LONG tested on **bid**, SHORT on **ask** |
+| Target | LONG: price >= target. SHORT: price <= target. 0.5 ATR from entry | same level; LONG on bid, SHORT on ask |
+| Breakeven trail | when gain >= 0.40 ATR the stop moves to the entry price, once, only in the trade's favour | same; gain from bid (LONG) / ask (SHORT); entry = the user's fill |
+| Score exit | LONG: entry score - current >= 15. SHORT: current - entry score >= 15. Score from the strategy's board | same; the score is computed on our server and sent to the laptop. Bid/ask does not apply to it |
+| Market-close exit (`EOD_CLOSE`) | **15 minutes before the official close: 15:45 New York; 12:45 on early-close days** (27 Nov and 24 Dec 2026: 12:45) | same minute, from the same calendar, on the laptop's own clock check |
+| Leftover from an earlier day (`CLEANUP`) | closed at the current price on the next tick | closed at the next session with a fresh quote; red warning until then |
+| Never priced (`NO_PRICE`) | bookkeeping: closed unpriced after 5 trading days | **not copied**: a real position is never marked closed without a broker fill |
+
+Order of tests in one pass: breakeven, then stop, target, score, end of day. Tick: every 60 s plus page requests (not
+more than one per 15 s), waking at the cutoff. `TIMED_EXIT`, `MARKET_CLOSE`, `PENDING_RECON` are older or
+non-active-workflow labels. Code comments that say 15:50 / 12:50 are out of date: the setting is 15.
+The MT5 safety sweep (15:45-15:58, fixed) does not follow early closes; the Takion version must.
+
+Entry conditions (unchanged, for reference): entries 10:00-15:00 New York (to 12:00 on early closes), 15-minute
+confirmation, shorts only when SPY or QQQ is below its day open, stop no wider than 2.5%, regular hours only. Takion
+quotes pre-market and after-hours do not create trades under these rules.
+
+**Where each exit runs.** Stop, target, breakeven and end of day run **on the laptop**, on that user's own Takion
+bid/ask, so they keep working if our website is unreachable. The score exit needs the server. Exits are limit orders
+at the bid (sell) or ask (cover), re-priced if not filled; route behaviour is not verified.
+
+### 9.2 One unavoidable difference from the Strategy Trades page
+
+Strategy Trades prices exits and P&L on **one price** (board price, else last quote), books paper fills at the
+observed price, with no fees. Takion triggers on bid/ask and books real fills. So:
+- a stop can trigger **earlier** than on the paper page, by about the spread, and a target **later**;
+- exit time, price and P&L will differ, sometimes in sign;
+- share count is the user's setting, not $10,000 notional, so dollars differ; compare percentages.
+
+The formula is identical: `P&L = (exit or mark - entry) x shares`, reversed for shorts; `% = per-share difference /
+entry`; rounded to cents. Mark = bid for LONG, ask for SHORT; entry = actual volume-weighted fill; before fees. The
+page shows **both** "Strategy (paper)" and "Your Takion" side by side, labelled, with the difference. It never
+overwrites one with the other. (Question O11.)
+
+### 9.3 What the user sees
+
+**Log panel (own rows only; admin sees all)** - one line per event, time in New York and local:
+
+| Column | Content |
+|---|---|
+| Signal | Agent, symbol, side, time |
+| Decision | Accepted, or Skipped with the plain reason |
+| Order | sent time, buy/sell, shares, limit price, bid and ask at sending |
+| Result | Filled / Partly filled (n of m) / Rejected (Takion's words) / Cancelled / **Unknown - checking** |
+| Fill | time, average price, bid and ask at the fill |
+| Exit | which rule, order time, fill time and price, P&L |
+
+Filters by date, symbol, status; CSV export. Events are never edited, only added.
+
+**Live trade view** - per open position: symbol, side, shares as Takion reports them; bid and ask **at entry**; **live**
+bid and ask from the same user's Takion with their age; entry fill; stop and target (breakeven marked); score at entry
+and now; live P&L; paper twin; status (Open, Closing, Closed, **Close failed**, Unreadable); and the line
+"Monitoring only - close manually in Takion" whenever automatic closing is not available.
+Quotes travel laptop -> server -> that user's browser, so expect 1-2 seconds delay; shown values are for watching,
+the laptop decides on its local quote. Older than 3 s: greyed and marked stale, P&L not updated.
+
+**Close button: NOT BUILT, needs separate approval.** Planned: confirm dialog -> laptop re-reads the position ->
+cancels that symbol's working orders -> sends the opposite order for the open size less pending closing shares ->
+shows the fill. Disabled when offline, quote stale or position unreadable.
+
+### 9.4 Safety
+
+**No entry without a fresh quote:** the user's own Takion bid and ask, non-zero, not crossed, at most 3 s old, checked
+again at the moment of sending. (Paper allows 60 s; Takion is stricter.) An open position with a stale quote cannot be
+tested against stop or target: red warning at 10 s in regular hours.
+
+**Market-close exit, strict** (T = official close):
+
+| When (normal day / early day) | Action |
+|---|---|
+| T-45 (15:15 / 12:15) | readiness check: Takion, VPN, quotes, positions readable; red and alert if not |
+| T-60 onwards | no new entries (the existing rule) |
+| T-15 (15:45 / 12:45) | close every open position the app opened; retry every 5 s, re-priced |
+| T-14 | anything open: red warning, alert owner and user: "close manually in Takion NOW" |
+| T-10, T-5 | repeat alerts; keep retrying |
+| After T | list what is still open and keep the warning until it is closed |
+
+**Red warning and alert triggers:** connector heartbeat lost while a position is open; Takion or VPN down; quote
+stale; positions unreadable; close rejected or unfilled; server and Takion disagree. The **server** raises the alert
+when the laptop goes silent, because the laptop cannot. An alert does not close anything. With the laptop off, only
+the user (or an order already resting at the broker) can close.
+
+### 9.5 Possible today / not verified
+
+| Item | State |
+|---|---|
+| Live bid/ask in an extension | seen once on DEMO (27 Nov); not compared with the screen; not run on the real account |
+| Read position size for a symbol | built in the test bridge; returned "no position" on DEMO |
+| Send an entry order | code for one BUY limit exists; **never sent** |
+| Close a position | no close function found in the headers searched. The vendor sample (inside a commented-out block) sends the **opposite order** for size less pending shares. Not built, not tested |
+| Cancel orders | SDK has `Order::Cancel()` and `Account/Position::CancelOrders()`: they cancel **orders**, they do not close a position. Not built |
+| Short entry and cover | a sell-short side exists in the SDK; locate / borrow rules not checked. Not built |
+| Stop order resting at Takion / broker | SDK has stop order types, a stop price and `TD_SetCancelStopOrdersOnMarketClose`; whether this account's routes accept them from an extension, and whether they survive Takion closing: **not verified** (T4) |
+| At-close order as a backstop (`TIF_ATC`) | exists in the SDK; cutoff and route support not verified |
+| Partial fills, rejects, execution list | bridge handles one full fill only. Not built |
+| Extension orders visible in Takion's window | the 2015 vendor guide says they may not be; not verified. This matters for "close manually" (T5) |
+
+### 9.6 Effort (revised)
+
+| Added work | Days |
+|---|---|
+| Exit engine on Takion bid/ask, breakeven, early-close calendar, tests | 6-8 |
+| Log panel and live trade view (beyond the 7-9 already in section 7) | 5-7 |
+| Red warnings, close-time checks, alerts | 2-3 |
+| Extra fault tests (stale quote, VPN drop at close, restart) | 3-4 |
+| **Added** | **16-22** |
+| Close from the site, only if approved | 3-4 |
+
+**Total: 57-81 working days, 60-85 with close-from-site**, plus the demo weeks. A resting stop at the broker, if
+possible, adds work not estimated until T4 is answered.
+
+### 9.7 Questions still open
+
+- O1. Gap rule: still undefined (between which prices, what threshold), or dropped now that exits follow Strategy Trades?
+- O3. Opposite-side block while a position is open, and the 15-minute lock: keep both?
+- O4/O5. Limit definition and "never less than the rule allows".
+- O6. Daily loss limit. O7. Connector never takes the password (recommended). O8. Alert channel.
+- O11. Accept that Takion P&L differs from the paper page, shown side by side?
+- O12. Stop and target: same price levels as the paper trade, or the same distances from the user's own fill (proposed)?
+- O13. Several Agents on one symbol: one position per symbol per user (proposed), or one per Agent as on paper? Takion
+  holds one position per symbol, so per-Agent exits would need our own share bookkeeping.
+- O14. If a closing limit order does not fill: chase with limits (proposed), or allow a market order in regular hours?
+- O15. Positions opened by hand in Takion: show only, never close (proposed)?
+- T4 and T5 to Takion decide the close and stop design.
