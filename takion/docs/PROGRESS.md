@@ -1,5 +1,31 @@
 # Takion phase 1 progress
 
+## Zero quotes: entitlement evidence, diagnostics added - 2026-11-27 14:04 Dubai
+
+Today's tests (owner): vendor sample Level1/Level2 blank while the native window showed a quote; our bridge
+READY, NO_POSITION, 16 Level 1 messages then none, bid/ask/last 0; two load/unload cycles, no crash.
+
+Evidence (Takion_JZZZ_112726.log, 04:21:08 ET, same shape on earlier logins):
+`LOGGED to MarketData JZZZ 0 |...| 192 0 0 2 ... MD No Entitlements: NSDQ ARCA BATS BATY EDGA EDGX CQS CTS
+NYSE AMEX OPRA XCME OTCB OTC2 BLUE  Ext No Entitlements: NSDQ ARCA BATS BATY EDGA EDGX UQDF UTDF CQS CTS ...`
+- The first list OMITS UQDF and UTDF; the Ext list CONTAINS them. 192 = 0xC0 = UQDF(0x40)+UTDF(0x80) in the
+  header's (commented-out) MdEntitlements enum.
+- The SDK keeps two entitlement sets: Security::isEntitledL1() and isEntitledExtensionL1();
+  TD_GetMarketDataEntitlements() and TD_GetExtMarketDataEntitlements().
+Inference (strong, to be confirmed by the new QUOTE line): "Ext" = extensions; this demo login may show Nasdaq
+quotes on screen but gives extensions none, so the quote getters answer zero. This also explains the vendor
+sample's blank fields.
+NOT established: the meaning of "Ext" from vendor documentation (it could mean "extended"); why exactly
+messages stop after the first minute.
+
+Changes: QUOTE now reports status, valid/raw values, message vs valid-quote counters, lock refusals,
+userL1 / extensionL1 / extensionPrint and both entitlement masks. A zero or crossed read no longer replaces a
+good quote or refreshes its age; "fresh" needs a valid bid AND ask. New dll_bridge/QuoteRules.h with offline
+tests (tests/quote_rules_test.cpp), run by build.ps1. No order-path argument changed; no entitlement is set
+or altered (the SDK's TD_Set*CustomEntitlements calls are deliberately NOT used).
+Checks: quote tests PASS, stub self-test PASS, import check PASS, armed=NO.
+TakionBridge.dll `c9bf9e647376461219def2731bda6670c6360b79074765dacf8b64aea04d9b28`. NOT yet loaded.
+
 ## Rebuild before the Friday pre-market test - 2026-11-27 11:56 Dubai
 
 - Rebuilt all three from f8735829 (no source change). Stub self-test PASS; import check PASS against the

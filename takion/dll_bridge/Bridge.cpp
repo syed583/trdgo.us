@@ -13,6 +13,7 @@
 #include <iomanip>
 #include <vector>
 #include <regex>
+#include "QuoteRules.h"
 
 // All Takion API operations run on the initialization thread via a Win32 timer.
 // The socket is nonblocking. No network worker calls the SDK.
@@ -40,7 +41,11 @@ static bool wsaStarted = false;
 // copied on the Level 1 update message on the main thread. Nothing waits on a lock.
 static Security* quoteStock = nullptr;
 static unsigned int quoteBid = 0, quoteAsk = 0, quoteLast = 0, quoteUpdates = 0;
-static ULONGLONG quoteTick = 0;
+static ULONGLONG quoteTick = 0;               // time of the last VALID quote only
+// Where the data stops: messages received, lock refusals and valid quotes are counted separately.
+static unsigned long long quoteLockBusy = 0, quoteValid = 0;
+static ULONGLONG messageTick = 0, followTick = 0;
+static unsigned int rawBid = 0, rawAsk = 0;   // exactly what the last message's read returned
 static const ULONGLONG quoteMaxAgeMs = 15000;
 // Optional owner-typed limit price for the single acceptance test (limitPrice=NNN.NN in the private ini).
 static bool manualPriceSet = false; static unsigned int manualDollars = 0, manualCents = 0;
@@ -112,10 +117,14 @@ class QuoteObserver : public Observer {
         try {
         if (GetCurrentThreadId() != ownerThread || !quoteStock || !message || message->m_type != TM_STOCK_UPDATE_LEVEL1) return;
         // Non-waiting lock, as in the sample: if it is busy another update follows immediately.
-        if (!quoteStock->LockInquiryLevel1()) return;
-        quoteBid = quoteStock->GetL1Bid(); quoteAsk = quoteStock->GetL1Ask(); quoteLast = quoteStock->GetLastNbboPrintPrice();
+        ++quoteUpdates; messageTick = GetTickCount64();
+        if (!quoteStock->LockInquiryLevel1()) { ++quoteLockBusy; return; }
+        rawBid = quoteStock->GetL1Bid(); rawAsk = quoteStock->GetL1Ask();
+        const unsigned int lastPrint = quoteStock->GetLastNbboPrintPrice();
         quoteStock->UnlockInquiryLevel1();
-        quoteTick = GetTickCount64(); ++quoteUpdates;
+        // A zero or crossed read never replaces a good quote and never refreshes its age.
+        if (!quote::Valid(rawBid, rawAsk)) return;
+        quoteBid = rawBid; quoteAsk = rawAsk; quoteLast = lastPrint; quoteTick = messageTick; ++quoteValid;
         } catch (...) {}
     }
 };
@@ -126,14 +135,25 @@ static void FollowQuote() {
     // ordinary observer, Subscribe(), release the obtain reference.
     Security* stock = TD_ObtainStock(allowedSymbol.c_str(), false);
     if (!stock) return;
-    quoteStock = stock; quoteStock->AddObserver(&quoteObserver); quoteStock->Subscribe(); TD_ReleaseStock(quoteStock);
+    followTick = GetTickCount64(); quoteStock = stock; quoteStock->AddObserver(&quoteObserver); quoteStock->Subscribe(); TD_ReleaseStock(quoteStock);
 }
+static std::string Age(ULONGLONG tick) { return tick ? std::to_string(GetTickCount64() - tick) : std::string("NEVER"); }
+static const char* YesNo(bool v) { return v ? "YES" : "NO"; }
+// Read-only. The entitlement values are Takion's own answers: market data for the user ("md") and for
+// extensions ("ext") are separate. Nothing here changes an entitlement.
 static std::string QuoteText() {
     if (profile != "LIMIT_EXTENDED") return "QUOTE|NOT_USED_BY_PROFILE";
     if (!quoteStock) return "QUOTE|NOT_FOLLOWED";
+    const bool extL1 = quoteStock->isEntitledExtensionL1();
     std::ostringstream s; s << std::fixed << std::setprecision(4) << "QUOTE|" << allowedSymbol
+        << "|status=" << quote::Status(extL1, quoteUpdates, quoteValid, quoteTick, GetTickCount64(), quoteMaxAgeMs)
         << "|bid=" << Dollars(Price(quoteBid)) << "|ask=" << Dollars(Price(quoteAsk)) << "|last=" << Dollars(Price(quoteLast))
-        << "|updates=" << quoteUpdates << "|ageMs=" << (quoteTick ? std::to_string(GetTickCount64() - quoteTick) : std::string("NEVER"))
+        << "|validAgeMs=" << Age(quoteTick) << "|messages=" << quoteUpdates << "|messageAgeMs=" << Age(messageTick)
+        << "|valid=" << quoteValid << "|lockBusy=" << quoteLockBusy << "|rawBid=" << rawBid << "|rawAsk=" << rawAsk
+        << "|followedMs=" << Age(followTick)
+        << "|userL1=" << YesNo(quoteStock->isEntitledL1()) << "|extensionL1=" << YesNo(extL1)
+        << "|extensionPrint=" << YesNo(quoteStock->isEntitledExtensionPrint())
+        << "|mdEntitlements=" << TD_GetMarketDataEntitlements() << "|extEntitlements=" << TD_GetExtMarketDataEntitlements()
         << "|loaded=" << (quoteStock->isLoaded() ? "true" : "false")
         << "|manualPrice=" << (manualPriceSet ? std::to_string(manualDollars) + "." + (manualCents < 10 ? "0" : "") + std::to_string(manualCents) : std::string("none"));
     return s.str();
@@ -164,7 +184,7 @@ static std::string Submit(const std::vector<std::string>& fields) {
     if (profile == "LIMIT_EXTENDED") {
         // Values come from the Level 1 update messages (see QuoteObserver); nothing is read or waited for here.
         bid = Price(quoteBid); ask = Price(quoteAsk); last = Price(quoteLast);
-        const bool fresh = quoteTick && quoteBid && GetTickCount64() - quoteTick <= quoteMaxAgeMs;
+        const bool fresh = quote::Valid(quoteBid, quoteAsk) && quote::Fresh(quoteTick, GetTickCount64(), quoteMaxAgeMs);
         if (manualPriceSet) {
             // Owner-typed price. Typo guard against data this DLL can read on this login: the latest close.
             const unsigned int closeCompact = stock->GetLatestClosePriceCompact();
