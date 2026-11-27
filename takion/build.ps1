@@ -9,6 +9,16 @@ $vcvars = Join-Path $installation 'VC\Auxiliary\Build\vcvars64.bat'
 if ($LASTEXITCODE -ne 0) { throw 'quote rule tests failed' }
 & $msbuild (Join-Path $PSScriptRoot 'dll_bridge\TakionBridge.vcxproj') /p:Configuration=Release /p:Platform=x64 /verbosity:minimal /nologo
 if ($LASTEXITCODE -ne 0) { throw 'DLL build failed' }
+# Read-only quote probe for a real account: separate DLL, refused if it could trade or connect.
+$probe = Join-Path $PSScriptRoot 'quote_probe'
+python (Join-Path $probe 'verify_readonly.py')
+if ($LASTEXITCODE -ne 0) { throw 'quote probe source check failed' }
+& $msbuild (Join-Path $probe 'TakionQuoteProbe.vcxproj') /p:Configuration=Release /p:Platform=x64 /verbosity:minimal /nologo
+if ($LASTEXITCODE -ne 0) { throw 'quote probe build failed' }
+$runtime = if ($env:TAKION_RUNTIME) { $env:TAKION_RUNTIME } else { Join-Path $env:USERPROFILE 'Downloads\Takion2015_1_0_8_129_x64' }
+$probeDll = Join-Path $probe 'bin\TakionQuoteProbe.dll'
+python (Join-Path $probe 'verify_readonly.py') $probeDll $runtime
+if ($LASTEXITCODE -ne 0) { Remove-Item $probeDll; throw 'quote probe import check failed; DLL removed' }
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 foreach ($component in @('connector','server_stub')) {
     $outputDirectory = Join-Path $PSScriptRoot "$component\bin"

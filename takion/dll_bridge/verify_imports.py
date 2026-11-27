@@ -56,6 +56,16 @@ class PE:
         result.update(self.string(self.u32(names + i * 4)) for i in range(count))
         return result
 
+    def ordinal_names(self):
+        """'#<ordinal>' -> exported name, for the exports that have a name."""
+        directory = self.offset(self.u32(self.optional + 112))
+        base = self.u32(directory + 16)
+        count = self.u32(directory + 24)
+        names = self.offset(self.u32(directory + 32))
+        ordinals = self.offset(self.u32(directory + 36))
+        return {'#' + str(base + struct.unpack_from('<H', self.data, ordinals + i * 2)[0]):
+                self.string(self.u32(names + i * 4)) for i in range(count)}
+
 
 if __name__ == '__main__':
     runtime = Path(sys.argv[1])

@@ -1,5 +1,19 @@
 # Takion phase 1 progress
 
+## Read-only quote probe for the REAL account - built 2026-11-27, NOT loaded anywhere
+
+- Owner asks to test extension market data on a REAL account (read-only; supersedes "DEMO only" for this test
+  alone; no order, armed stays NO). TakionBridge.dll and ExtensionSample.dll must NOT be loaded on REAL.
+- `quote_probe/`: separate DLL, no config, no commands, no network, no account/position/order use. AMZN only,
+  one line a second to `quote_probe/bin/quote_probe.txt`, stops after 600 lines. Refuses any build other than
+  Data/Gui 1.0.8.129 + Utils 1.0.8.128.
+- `verify_readonly.py` (in build.ps1): banned names in source AND in the resolved imports (22 vendor imports
+  checked); a failing check deletes the DLL. Negative control: it rejects TakionBridge.dll.
+- SHA-256 `60a99bf009db5e6d4bcda53cca487a83b001199d931c40121e047f6f771e372b`.
+- OPEN BLOCKER: `C:\Program Files\Takion` and `Takion_Upgrade_x64` are 1.0.8.193; this SDK must never be
+  loaded there. The REAL test is possible only if the real login works in the 1.0.8.129 folder.
+- Proposed order: run the probe on DEMO first (expect NOT_ENTITLED_FOR_EXTENSIONS), then REAL.
+
 ## CONFIRMED in Takion DEMO: extensions have no market-data entitlement - 2026-11-27 10:07 UTC
 
 Owner loaded DLL c9bf9e64... disarmed and ran the connector. Five QUOTE lines, identical apart from ages:
