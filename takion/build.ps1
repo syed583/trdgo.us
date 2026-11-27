@@ -19,6 +19,15 @@ $runtime = if ($env:TAKION_RUNTIME) { $env:TAKION_RUNTIME } else { Join-Path $en
 $probeDll = Join-Path $probe 'bin\TakionQuoteProbe.dll'
 python (Join-Path $probe 'verify_readonly.py') $probeDll $runtime
 if ($LASTEXITCODE -ne 0) { Remove-Item $probeDll; throw 'quote probe import check failed; DLL removed' }
+# Read-only monitor (quotes, size limits, positions): same gate idea; refused if it could trade or connect.
+$monitor = Join-Path $PSScriptRoot 'monitor'
+python (Join-Path $monitor 'verify_monitor.py')
+if ($LASTEXITCODE -ne 0) { throw 'monitor source check failed' }
+& $msbuild (Join-Path $monitor 'TakionMonitor.vcxproj') /p:Configuration=Release /p:Platform=x64 /verbosity:minimal /nologo
+if ($LASTEXITCODE -ne 0) { throw 'monitor build failed' }
+$monitorDll = Join-Path $monitor 'bin\TakionMonitor.dll'
+python (Join-Path $monitor 'verify_monitor.py') $monitorDll $runtime
+if ($LASTEXITCODE -ne 0) { Remove-Item $monitorDll; throw 'monitor import check failed; DLL removed' }
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 foreach ($component in @('connector','server_stub')) {
     $outputDirectory = Join-Path $PSScriptRoot "$component\bin"

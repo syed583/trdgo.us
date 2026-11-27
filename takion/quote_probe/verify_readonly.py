@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 SOURCES = [HERE / "QuoteProbe.cpp", HERE.parent / "dll_bridge" / "QuoteRules.h"]
 BANNED_SOURCE = r"(Order|Cancel|Replace|Account|Position|Execution\b|Destination|Routing|armed|socket|winsock|WSA|" \
                 r"connect\(|CustomEntitlements|PostMessage|SendMessage|keybd_event|SendInput|GetPrivateProfile|CreateProcess|WinExec)"
+ALLOWED = ["TD_IsMarketDataConnected()"]            # a read of the feed's state
 BANNED_IMPORT = r"(Order|Cancel|Replace|Account|Position|Execution|CustomEntitlements|SendInput|keybd_event|CreateProcess|WinExec)"
 
 
@@ -52,7 +53,8 @@ def main() -> int:
     bad = []
     for src in SOURCES:
         code = re.sub(r"//[^\n]*", "", src.read_text(encoding="utf-8"))
-        code = code.replace("TD_IsMarketDataConnected()", "")          # a read of the feed's state
+        for exact in ALLOWED:                                              # exact, harmless names only
+            code = code.replace(exact, "")
         for m in re.finditer(BANNED_SOURCE, code, re.IGNORECASE):
             bad.append("source %s: %r" % (src.name, m.group(0)))
     checked = 0
