@@ -1,5 +1,13 @@
 # Takion phase 1 progress
 
+## CONFIRMED in Takion DEMO: extensions have no market-data entitlement - 2026-11-27 10:07 UTC
+
+Owner loaded DLL c9bf9e64... disarmed and ran the connector. Five QUOTE lines, identical apart from ages:
+`status=NOT_ENTITLED_FOR_EXTENSIONS bid/ask/last=0 messages=18 valid=0 lockBusy=0 rawBid=0 rawAsk=0
+userL1=YES extensionL1=NO extensionPrint=NO mdEntitlements=192 extEntitlements=0 loaded=true`.
+Root cause of the zero quotes: the demo login is entitled to L1 as a USER, not for EXTENSIONS. Only the vendor
+can grant it. Not fixable in our code; we do not use TD_Set*CustomEntitlements. Connector, position query OK.
+
 ## Zero quotes: entitlement evidence, diagnostics added - 2026-11-27 14:04 Dubai
 
 Today's tests (owner): vendor sample Level1/Level2 blank while the native window showed a quote; our bridge
