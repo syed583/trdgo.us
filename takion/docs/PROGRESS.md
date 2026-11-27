@@ -1,5 +1,16 @@
 # Takion phase 1 progress
 
+## Rebuild before the Friday pre-market test - 2026-11-27 11:56 Dubai
+
+- Rebuilt all three from f8735829 (no source change). Stub self-test PASS; import check PASS against the
+  running Takion folder (Takion2015_1_0_8_129_x64); connector with no flag: connection refused
+  (DLL not loaded) = expected, nothing sent.
+- The DLL was recompiled, so its hash CHANGED (same source, new build stamp):
+  TakionBridge.dll `17d723988ff20e0e24e4a3a5ebf2789bbf1e59209c3447c3d49b88bbecd9bfc5`
+  (was fbd64613...d80b). ExtensionSample.dll unchanged `2cca23807e70f7c6eeb40d2f7570e786d4061bee5df9276d32a059e0dbaf75d6`.
+- `armed=NO`, no diagnostic line, no limitPrice line. Takion process running since 2026-11-25 22:03 local.
+- Still NOT proven: crash fix (needs two load/unload cycles), quotes via the sample sequence.
+
 ## Takion crashes on 2026-11-25: caused by OUR bridge (root cause found and fixed) - 2026-11-26
 
 Owner reported: Takion often freezes and closes after adding the DLL. Read-only investigation.
