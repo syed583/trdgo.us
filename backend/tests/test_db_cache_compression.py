@@ -103,7 +103,10 @@ def test_get_many_decodes_compressed_and_plain_rows(cache, monkeypatch):
 
 def test_value_too_large_even_compressed_is_reported_not_silent(cache, caplog):
     rnd = random.Random(1)
-    noise = {"blob": "".join(rnd.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(1_700_000))}
+    noise = {"blob": "".join(rnd.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(2_000_000))}
+    # The premise, checked: this noise must stay over the limit AFTER compression. 1.7 million characters did not
+    # under zlib-ng (stored 1,492,132 bytes, limit 1,500,000), so the case under test never happened.
+    assert len(db_cache._encode(json.dumps(noise))) > db_cache._MAX_BYTES
     with caplog.at_level(logging.WARNING, logger="db_cache"):
         cache._write("huge:key", noise, 123.0)
     assert cache.get("huge:key") is None

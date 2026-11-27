@@ -28,22 +28,23 @@ ET = ZoneInfo("America/New_York")
 # ----------------------------------------------------------- machine-wide slots ---
 def test_slots_are_shared_by_separate_processes(tmp_path):
     """Six processes each want a slot for 0.4 s; at most three may hold one at any moment."""
-    log = tmp_path / "log.txt"
+    # One log file per process: six processes appending to ONE file lose lines on Windows (11 of 12 seen).
+    log = tmp_path / "log"
     code = (
-        "import sys, time\n"
+        "import os, sys, time\n"
         f"sys.path.insert(0, {BACKEND!r})\n"
         "import uw_slots\n"
         f"s = uw_slots.MachineSlots(3, {str(tmp_path / 'slots')!r})\n"
         "h = s.acquire(30)\n"
         "assert h is not None\n"
-        f"open({str(log)!r}, 'a').write('S %f\\n' % time.time())\n"
+        f"open({str(log)!r} + str(os.getpid()), 'a').write('S %f\\n' % time.time())\n"
         "time.sleep(0.4)\n"
-        f"open({str(log)!r}, 'a').write('E %f\\n' % time.time())\n"
+        f"open({str(log)!r} + str(os.getpid()), 'a').write('E %f\\n' % time.time())\n"
         "s.release(h)\n")
     procs = [subprocess.Popen([sys.executable, "-I", "-c", code]) for _ in range(6)]
     assert all(p.wait(timeout=60) == 0 for p in procs)
     events = sorted((float(line.split()[1]), 1 if line[0] == "S" else -1)
-                    for line in log.read_text().splitlines())
+                    for f in tmp_path.glob("log*") for line in f.read_text().splitlines())
     assert len(events) == 12
     held = peak = 0
     for _t, d in sorted(events, key=lambda e: (e[0], e[1])):          # an end sorts before a start at the same instant

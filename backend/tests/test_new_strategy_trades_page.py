@@ -66,12 +66,14 @@ def test_columns_we_cannot_fill_are_not_drawn(absent):
         assert absent not in h, f"{absent!r} is drawn as a column but nothing fills it"
 
 
-def test_reward_to_risk_is_computed_from_the_trade_levels():
-    """R:R is the only derived figure and must be arithmetic, not an assumption."""
+def test_no_reward_to_risk_figure_is_derived():
+    """The owner removed R:R, the page's only derived figure (2026-11-21, commit 09f289d4). It must stay out:
+    everything rendered is a field of the payload."""
     code = _code()
-    fn = code.split("function rr(")[1].split("\n}")[0]
-    assert "entry_price" in fn and "stop" in fn and "target" in fn
-    assert "return null" in fn, "a missing level must yield nothing, not a default ratio"
+    assert "function rr(" not in code, "the R:R calculation is back"
+    headers = re.findall(r"<th[^>]*>(.*?)</th>", code, re.S)
+    assert headers, "the table headers must be found, or this check proves nothing"
+    assert not [h for h in headers if "R:R" in h or "Reward" in h], "an R:R column is drawn"
 
 
 def test_carried_positions_are_stated_and_explained():

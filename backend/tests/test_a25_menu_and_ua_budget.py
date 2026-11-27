@@ -39,9 +39,12 @@ def test_the_seven_boards_are_out_of_the_menu_but_their_routes_still_exist():
     # ("leave them unchanged for now"); the owner superseded that on 2026-11-15 with B.1a option B, so they moved
     # to the list below. Their ROUTES still exist - an administrator reaches both by URL.
     for path in ("/earnings-calendar", "/option-scanner", "/unusual-activity",
-                 "/pre-earnings-direction", "/earnings-signals", "/forward-scoreboard", "/historical-backtest",
-                 "/post-earnings-forward"):
+                 "/pre-earnings-direction", "/earnings-signals", "/forward-scoreboard", "/historical-backtest"):
         assert ("to: '%s'" % path) in side, "%s should still be in the menu" % path
+    # Post-Earnings AI was on the list above until the owner hid it on 2026-11-26 (commit ac0e0047): out of the
+    # menu, route and data kept.
+    assert "to: '/post-earnings-forward'" not in side, "Post-Earnings AI was hidden from the menu"
+    assert 'path="/post-earnings-forward"' in app, "Post-Earnings AI lost its route: it must stay reachable"
     for path in ("/all-models", "/model-accuracy"):
         assert ("to: '%s'" % path) not in side, "%s is admin-only since B.1a" % path
         assert ('path="%s"' % path) in app, "%s lost its route: an admin must still reach it" % path

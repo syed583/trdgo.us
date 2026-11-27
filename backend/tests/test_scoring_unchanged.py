@@ -20,7 +20,7 @@ PINS = {
     "earnings_engine.py": "d2da225e84ecae07e3da3429639828e38fa7b87db033b067d45e22cdc1cd9039",
     "earnings_equity_service.py": "516f87dbdca1acf76e7cdeb08053295f17231f6fee85ee908054ac93527d23f3",
     "earnings_trade_service.py": "32e7db8f5a2ac1719764884f2390af9d9c0cb74500aa159de2fbfbad920cd931",
-    "tab_settings.py": "18821db26845dcaa690c061d010d05f58ab8e4ce89de312247645f246fa90830",   # re-pinned 2026-11-14 (A.27): target_atr_mult 0.5, breakeven_atr 0.40, short_market_filter, score_tick_log (owner, each backtested); no model weight touched
+    "tab_settings.py": "82beb391ab12a1f5b575262efd2d4840701c45fc0d47a19c65c2d2e8cbf87ea6",   # re-pinned 2026-11-27: kit U (59d7b21b) added only SS_EMPTY_RETRY_S / SS_MAX_AGE_S, the IV Crush refill timing; before that A.27 (2026-11-14); earlier: re-pinned 2026-11-14 (A.27): target_atr_mult 0.5, breakeven_atr 0.40, short_market_filter, score_tick_log (owner, each backtested); no model weight touched; no weight, formula, threshold or gate of a model changed
     "gemini_intraday_service.py": "5b0ba43b68b60ef58de116123e4497924046e5639e0ddaced1685566b84cac20",
     "intraday_grok_service.py": "f23e8626543a3764bba25a56e5b988792b6b96c4ee6391fda463764f604ae6dc",
     "kimi_intraday_service.py": "03ad3db52a75e7fb193a9226b68ceba06c41926391ad830387b21a56fc4a2e90",
@@ -34,7 +34,7 @@ PINS = {
     "intraday_premarket.py": "d435fc307492e04829c01224184d9f297d855750874e3eb9b4c6f0879c56de55",
     "directional_model.py": "b0401ad55658a7cf04f78a57f86a5b6cc2d8f2eb5d72ea1b7c40f36f95bacdc6",
     "directional_signals.py": "8e2d2399f2f0c5e6bc47612740d22ed68a48860a3203ad98029e08e7d18cd3cb",
-    "directional_score_service.py": "5451619653cdeb6d52c808a64d7f6b5df093c43d1040c39323773ffc7d2f374d",
+    "directional_score_service.py": "36d9f5581b626629886d9d1d85e3badbe87fe0c6dd64cc257a40a3ade778445e",   # re-pinned 2026-11-27: kit S1 (50e123e3) added only the unknown-symbol pre-check before the data gather; no weight, formula, threshold or gate of a model changed
     "signal_verification.py": "500780848ded88fb7455b6a1e1af2ddd89af24c89cee04705ea7c4c8c06495fd",
 }
 
