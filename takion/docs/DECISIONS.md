@@ -22,3 +22,13 @@
    reliable, else monitor with "close manually in Takion". Close action NOT built until the owner approves it.
 4. Strict close-time exit; red warning and owner alert if it cannot run; no entry without a fresh quote.
 Details, differences from paper and open questions: docs/TAKION_USER_CONNECT_PLAN.md section 9.
+
+## 2026-11-27 - plan section 10 (plan only; nothing built, installed or loaded; no order)
+- Owner reports written approval for read-only AND order use on JSUH. Orders are still approved step by step; none
+  placed. This supersedes the earlier "orders NOT approved" line as to Takion's permission only.
+- Plan: no entry and no P&L display without a valid quote at most 3 s old (threshold to be confirmed).
+- Close button NOT built. Cancel/replace in Takion's window is not evidence that a position can be closed via the SDK.
+- Window flags ProActive, Hidden, ImbOnly, Closeout: meaning unknown; not to be changed.
+- Known gap, not fixed: the MT5 safety sweep ignores early closes (release/kit-n: mt5_autotrade.py:61 and :1093,
+  user_copy_service.py:878/:886).
+- Open questions are listed in docs/TAKION_USER_CONNECT_PLAN.md section 10.9; owner proposals are not yet decisions.

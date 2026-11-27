@@ -1,6 +1,6 @@
 # Takion: VPS quotes, user-connected trading, per-symbol history - PLAN ONLY
 
-Written 2026-11-27 (section 9 added the same day; where they differ, section 9 wins). Nothing here is built. No order is placed, nothing is armed, no live trading, until the owner
+Written 2026-11-27 (sections 9 and 10 added the same day; the later section wins where they differ). Nothing here is built. No order is placed, nothing is armed, no live trading, until the owner
 approves each step.
 
 ## 0. Read this first: five things that change the plan
@@ -420,3 +420,148 @@ possible, adds work not estimated until T4 is answered.
 - O14. If a closing limit order does not fill: chase with limits (proposed), or allow a market order in regular hours?
 - O15. Positions opened by hand in Takion: show only, never close (proposed)?
 - T4 and T5 to Takion decide the close and stop design.
+
+## 10. Exit table, live view, log panel, safety (2026-11-27, PLAN ONLY)
+
+Builds on section 9; where they differ, section 10 wins. Nothing built, no order, no extension loaded for this work.
+
+### 10.1 Exit rules, with code locations
+
+`D` = `backend/demo_trade_service.py`, `T` = `backend/tab_settings.py`.
+
+| # | Rule as the code runs it | Code | Takion plan |
+|---|---|---|---|
+| 1 | **Stop.** LONG price <= stop, SHORT price >= stop. Board stop (0.5 ATR) re-based on the entry. A row with no level gets a default 1% stop | `D:383 _exit_reason`, `D:562 rebase_levels`, `D:481 _with_levels` | **Copied**, price source changed: LONG on bid, SHORT on ask. Default 1% level **not copied**: no Takion entry without a stop |
+| 2 | **Target.** LONG price >= target, SHORT price <= target. 0.5 ATR (`target_atr_mult`). Default 2% if missing | `D:383`, `T:473` | **Copied**, bid / ask. Default 2% **not copied**: no entry without a target |
+| 3 | **Breakeven.** Gain >= 0.40 ATR (ATR = target distance / 0.5) moves the stop to the entry; only in the trade's favour | `D:398 breakeven_stop`, `T:468` | **Copied**, from the real fill price, gain from bid (LONG) / ask (SHORT) |
+| 4 | **Score exit.** LONG entry score - score >= 15, SHORT score - entry score >= 15 | `D:36`, `D:383` | **Copied**. Needs the server; if the server is unreachable this rule cannot fire (warning shown) |
+| 5 | **Market close.** 15 minutes before the official close: **15:45 New York; 12:45 on early-close days**. Stop / target are tested first | `D:163 eod_cutoff`, `D:171`, `T:463` | **Copied**, same minute and calendar |
+| 6 | **Close fallback.** Waits at most 3 s for a quote, then books the close at the **last known price** | `D:656 _close_due_fast`, `T:465-466` | **Not copied**: a real position cannot be booked at an old price. The order is sent only on a fresh quote and retried; red warning meanwhile |
+| 7 | **Leftover** from an earlier day: closed at the current price (`CLEANUP`) | `D:811` | **Copied with change**: closed next session on a fresh quote, after an alert |
+| 8 | **Never priced:** after 5 trading days marked `NO_PRICE`, no P&L | `D:244`, `D:798` | **Not copied**: only a broker fill closes a real position |
+
+Test order in one pass: breakeven, stop, target, score, close. Check interval 60 s (and on page requests, at most one
+per 15 s). Takion checks run on every quote update on the laptop, so they can fire between two paper checks.
+
+### 10.2 Known gap: MT5 safety sweep ignores early closes (NOT fixed)
+
+Branch `release/kit-n` (live code):
+- `backend/mt5_autotrade.py:61` `EOD_SWEEP_START, EOD_SWEEP_END = (15, 45), (15, 58)` - fixed clock times;
+- `backend/mt5_autotrade.py:1093` operator sweeper uses that window;
+- `backend/user_copy_service.py:878` `sweep_once()`, window test at `:886` (users); only weekends are excluded.
+
+Neither file consults `market_calendar`. On an early-close day (27 Nov, 24 Dec) the sweep starts 2 h 45 min after the
+13:00 close. Paper exits at 12:45 are still copied to MT5; what is missing is the safety net if such a copy fails.
+
+### 10.3 Freshness rule
+
+**Threshold: 3 seconds** since the last valid bid and ask (both non-zero, not crossed), measured on the user's laptop;
+plus relay delay of at most 2 seconds for display. Older, or unknown: **no entry**, and **P&L, bid and ask are not
+shown** (a dash with "quote older than 3 s"). Status, stop, target and shares stay visible. This replaces 9.3's
+"greyed".
+
+Warning from our one measurement (DEMO, pre-market, AMZN, 232 samples): **78 samples (34%) were older than 3 s**,
+4 older than 10 s, longest 12.5 s. Age here means time since the last update; an unchanged quote may still be current.
+So 3 s may blank the screen and block entries often outside regular hours. Measure in regular hours before fixing the
+number. Exits: a stop or target cannot be tested without a fresh quote; red warning after 10 s in regular hours.
+
+### 10.4 Mock-ups (illustrative numbers, not real data)
+
+**Live view (Strategy Trades page)**
+
+```
+TAKION: LIVE  account ****UH   quotes 0.4 s old        [ no close button - not built ]
+
+AMZN  LONG  Agent 2        status: OPEN          score  72 at entry -> 68 now (exit at 57)
+                      Strategy (paper)          Your Takion
+shares                39                        10
+entry time (NY)       10:14:05                  10:14:07
+entry bid / ask       250.10 / 250.14           250.11 / 250.15
+entry price           250.12                    250.15 (filled)
+live  bid / ask       250.40 / 250.46 (paper    250.41 / 250.45   age 0.4 s
+                       row: last 250.43)
+stop                  249.12                    249.15
+target                251.12                    251.15
+P&L  $                +12.09                    +2.60
+P&L  %                +0.12                     +0.10
+```
+```
+NVDA  SHORT Agent 1        status: CLOSE FAILED  !! CLOSE MANUALLY IN TAKION !!
+                      Strategy (paper)          Your Takion
+status                Target, closed 12:03      OPEN, 10 shares
+live bid / ask        -                         --  quote older than 3 s
+P&L  $                +8.40                     --  (last confirmed 12:04:11)
+Note: the two columns differ. Takion uses your own fills and bid/ask; the difference can change sign.
+```
+
+**Log panel**
+
+```
+Time (NY)  Symbol Side  Event            Shares  Price    Bid / Ask         Detail
+10:14:05   AMZN   BUY   SIGNAL           -       250.12   250.10 / 250.14   Agent 2
+10:14:05   AMZN   BUY   ACCEPTED         10      -        250.11 / 250.15
+10:14:06   AMZN   BUY   ORDER SENT       10      250.15   250.11 / 250.15   limit
+10:14:07   AMZN   BUY   FILLED           10/10   250.15   250.12 / 250.15
+10:31:40   TSLA   SELL  SKIPPED          -       -        -                 position limit reached
+11:02:10   MSFT   BUY   PARTLY FILLED    6/10    412.30   412.28 / 412.31   rest working
+11:05:00   META   BUY   REJECTED         0/10    -        ...               Takion's own words
+11:07:22   NVDA   SELL  UNKNOWN          ?/10    -        -                 checking; not re-sent
+12:03:00   NVDA   BUY   EXIT: TARGET     0/10    -        --                CLOSE FAILED - close manually in Takion
+13:20:15   AMZN   SELL  EXIT FILLED      10/10   251.16   251.16 / 251.19   Target  P&L +10.10
+```
+
+Per user only (admin sees all); both New York and local time; filters and CSV; rows are added, never edited.
+
+### 10.5 Close routes (close button NOT built)
+
+| Route | Verified from the repository | Not verified |
+|---|---|---|
+| A. Opposite order for the open size less pending closing shares | SDK defines sell, buy and sell-short sides; our bridge contains one `SendOrder` call (BUY only, never sent); the vendor sample shows this method inside a commented-out block | that a sell or cover is accepted from an extension; partial fills; extended hours; short cover rules |
+| B. Cancel/replace | SDK declares `ReplaceOrders(...)` and cancel calls; owner reports a "C/Replace" control with a price-offset tooltip in the JSUH window (screenshots described by the owner, not seen here) | **anything about closing**: replace changes working orders; it is not evidence that a position can be closed. Usable only to re-price a closing order already sent (route A) |
+| C. None: monitor and "close manually in Takion" | position size read exists in the test bridge (DEMO returned no position) | live updates of a real position; whether extension orders show in Takion's window |
+
+Recommendation: build C first; A only after demo proof and your approval; B only as a helper to A.
+
+**Flags in the Takion control window** (not to be changed). The repository holds no Takion user documentation for them.
+
+| Flag | What it does |
+|---|---|
+| ProActive | unknown (the SDK names a routing `RI_PROACTIVE`; behaviour not documented here) |
+| Hidden | unknown |
+| ImbOnly | unknown (the SDK has "imbalance only" members; behaviour not documented here) |
+| Closeout | unknown (the SDK has `closeout` parameters; behaviour not documented here) |
+
+### 10.6 Safety
+
+- Close time is strict: schedule in 9.4. From **T-14** (15:46 normal, 12:46 early) any open position, or a laptop,
+  Takion or VPN that cannot be reached, raises a **red warning and alerts the owner and the user**. Earlier readiness
+  check at T-45. **The alert closes nothing.**
+- No entry without a fresh quote (10.3).
+- Stop order resting at the broker: **not verified.** SDK order types for stops exist; nothing in the repository proves
+  this account's routes accept them from an extension or keep them when Takion is closed.
+- Account JSUH: owner reports written approval for read-only and order use. Orders still need step-by-step approval
+  here. The owner's screenshots at 09:19 and 09:21 Dubai show no extension loaded at those moments (owner's report).
+
+### 10.7 Verified / not verified
+
+**Verified:** exit rules and times (code); live bid/ask reached the read-only probe on DEMO (27 Nov); probe load and
+unload; test bridge reads a position count on DEMO; our code has never sent an order.
+
+**Not verified:** screen price match; anything on JSUH by our code; regular-hours quote gaps; entry, close, cancel,
+replace or stop orders; partial fills and rejects; short sales; unattended login and reconnect; what
+`TD_IsSimulation()` means; the four window flags.
+
+### 10.8 Effort
+
+Unchanged from 9.6: **57-81 working days; 60-85 with close from the site**, plus at least 3 weeks of demo. The mock-ups
+and the freshness measurement fit inside the log / live view line.
+
+### 10.9 Open questions (not decided)
+
+1. P&L difference between paper and Takion: accepted or not?
+2. Stop and target: same price levels as the paper trade, or same distance from the real fill? (Owner proposal: same distance from fill.)
+3. Several Agents on one stock: one position per stock per user, or one per Agent? (Owner proposal: one per stock per user.)
+4. Limit order not filled near the bell: keep re-pricing, or allow market? (Owner proposal: re-price.)
+5. Positions opened by hand: show only, never close? (Owner proposal: show only.)
+6. Gap rule. 7. Position limit. 8. 15-minute lock. 9. Daily loss limit. 10. Alert channel.
+11. (New) Freshness threshold: keep 3 s, or set it after a regular-hours measurement?
