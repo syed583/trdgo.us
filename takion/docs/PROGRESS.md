@@ -1,15 +1,17 @@
 # Takion phase 1 progress
 
-## Probe run 2026-11-27 14:15:21-14:19:17 UTC: LIVE, mode=SIMULATION, apparently on login JSUH
+## Probe run 2026-11-27 14:15:21-14:19:17 UTC (18:15-18:19 Dubai): DEMO account, LIVE, mode=SIMULATION
 
-- Takion (pid 34724) started 18:11 local; Takion_JSUH_112726.log being written, Takion_JZZZ log stopped 18:10.
-  So the run was on the JSUH session (inferred from file names and times only; the log was NOT opened).
-- 235 lines: 232 LIVE, 3 NO_LEVEL1_MESSAGES at start; extensionL1/userL1/extensionPrint YES;
-  md = ext entitlements = 73727; 138 messages all valid; 14 distinct bid/ask; max silence 12.5 s; lockBusy 0;
-  STOPPED cleanly, Takion still running. Offline re-check: consistent; raw compact values decode to the prices.
-- OPEN: TD_IsSimulation returned true on a login the owner calls REAL. Until Takion explains it, it must NOT
-  be relied on as the demo guard. Prices not yet compared with the screen. Probe never run on JZZZ.
-- Owner: Takion confirmed in writing read-only checks on JSUH are allowed; orders NOT approved.
+- ACCOUNT: DEMO. Source: the owner's statement (2026-11-27). Logs were not used to decide it.
+- CORRECTION: an earlier version of this entry said "apparently on login JSUH". That was my inference from log
+  file names and times; it is withdrawn. The extension session was on the DEMO account, not JSUH.
+- 235 lines: 232 LIVE, 3 NO_LEVEL1_MESSAGES at start; userL1/extensionL1/extensionPrint YES; md = ext
+  entitlements = 73727; 138 messages all valid; 14 distinct bid/ask; max silence 12.5 s; lockBusy 0; STOPPED.
+  Offline re-check: consistent; raw compact values decode to the prices.
+- Differs from the DEMO result at 10:07 UTC the same day (192 / 0, NOT_ENTITLED_FOR_EXTENSIONS). Cause unknown.
+- NOT done: prices not compared with the screen at the same moment. No JSUH run is recorded.
+- OPEN (to Takion): what TD_IsSimulation() reports and how an extension can tell that orders would be real.
+- JSUH: owner says Takion confirmed in writing that read-only checks are allowed; orders NOT approved.
 
 ## Read-only quote probe for the REAL account - built 2026-11-27, NOT loaded anywhere
 
