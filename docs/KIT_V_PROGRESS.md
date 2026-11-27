@@ -59,3 +59,16 @@ literal colours until kit V is installed. Visual effect: none known.
   `C80516D112941505EA5685BE0CA47B7DA5C3F1DB0E91AEB50FEDC73C24F1C3A0`, installer commit `79e6b3c5`.
   PreCheck must read `backend files: 1 changed, 0 new`. NOT pushed, NOT installed.
 - Not proven: that a caller-chosen id is all the paid host wants. First proof is the gateway check after install.
+
+## 2026-11-27 - kit W installed, paid gateway proven, account 250094 reconciled
+- Kit W INSTALLED 04:57 VPS (PreCheck `1 changed, 0 new`; backup `C:\apps\us-stock-reader\_backup_w1_20261127_045753`).
+- Paid gateway PROVEN by a call that loads `.env` first: host mt5full3, paid True, key True, Ping OK. Session for
+  250094 opens (it failed with "Id parameter is required" before kit W).
+- DEFECT in `mt5_gateway_check.py` (and the same pattern in the other deploy scripts): `load_dotenv()` with no path
+  looks beside the script (C:\SmartMoveRun), not in the backend folder, so the header line printed the trial host
+  and "paid host configured: False" while the session part used the paid host. Misled me twice. To fix: load
+  `os.path.join(os.getcwd(), ".env")` explicitly. Not yet fixed (changes the pinned hashes).
+- Reconcile APPLIED by the owner: 18 phantom rows recorded closed with the broker's own prices (14 target, 4 stop,
+  broker profit total +388.20); log-open now 2 = PFE SHORT 906269, 906270, really open.
+- Open: PFE pair closes at 09:31 ET by the service unless the owner closes by hand; other users not checked for
+  phantoms; Part D report not built.
