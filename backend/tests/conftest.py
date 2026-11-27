@@ -45,6 +45,9 @@ _DEFAULT_TEST_DB = "sqlite+pysqlite:///" + (
     _pathlib.Path(_tempfile.gettempdir()) / "trdgo_test.db").as_posix()
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or _DEFAULT_TEST_DB
 os.environ.setdefault("TRDGO_ENV", "test")
+# Module-scoped fixtures run before any per-test fixture, so the tick log needs a temporary home from the start too.
+import tempfile as _tf  # noqa: E402
+os.environ["SCORE_TICK_DIR"] = _tf.mkdtemp(prefix="trdgo_score_ticks_")
 # The shared broker rate gate (broker_rate.py) sleeps between orders to stay under the broker's
 # 3-per-second limit. There is no broker here, and those sleeps sit inside the order path that the
 # MT5 tests exercise - enough to upset the wall-clock concurrency tests. Effectively unlimited in tests.
@@ -183,3 +186,40 @@ def _short_market_filter_off_by_default():
     tab_settings.PAPER_EXECUTION["short_market_filter"] = False
     yield
     tab_settings.PAPER_EXECUTION["short_market_filter"] = saved
+
+
+# --- no background work from a test that boots the app ------------------------------------------ #
+# ``with TestClient(main.app)`` runs the app's startup tasks. Most of them start daemon threads (the paper-trade
+# tracker, warmers, copy trading, session watch) that nothing can stop, so they kept running through every LATER test:
+# the tracker held the tick lock (later exit tests saw their trade still OPEN) and the warmers called the stubbed
+# provider (later request-count tests saw extra calls). Under test only the tasks that start no thread run.
+_THREADLESS_STARTUP = ("_enforce_fifteen_minute_confirmation", "_create_schema")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _app_boot_starts_no_background_threads():
+    import sys
+    from fastapi.testclient import TestClient
+
+    real_enter = TestClient.__enter__
+
+    def enter(self):
+        main = sys.modules.get("main")
+        if main is None or self.app is not main.app:
+            return real_enter(self)
+        saved = list(main._startup_handlers)
+        main._startup_handlers[:] = [f for f in saved if f.__name__ in _THREADLESS_STARTUP]
+        try:
+            return real_enter(self)              # the startup tasks have run when this returns
+        finally:
+            main._startup_handlers[:] = saved    # tests that inspect the registration see it unchanged
+
+    TestClient.__enter__ = enter
+    yield
+    TestClient.__enter__ = real_enter
+
+
+@pytest.fixture(autouse=True)
+def _score_ticks_stay_out_of_the_source_tree(monkeypatch, tmp_path_factory):
+    """The tracker appends every tick to <repo>/score_ticks (tracked files). A test run must not write there."""
+    monkeypatch.setenv("SCORE_TICK_DIR", str(tmp_path_factory.getbasetemp() / "score_ticks"))
