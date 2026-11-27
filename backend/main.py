@@ -152,8 +152,10 @@ from user_mt5_routes import router as _user_mt5_router  # noqa: E402
 # C.2a: the operator's copy-trading routes are a SECOND router in that module. C.2 shipped without this line,
 # so /api/admin/copy-trading/* did not exist and the operator page showed an invented "worker: NOT running".
 from user_mt5_routes import admin_router as _copy_admin_router  # noqa: E402
+from takion_routes import router as _takion_router  # noqa: E402  (read-only Takion monitoring; no order route)
 app.include_router(_user_mt5_router)
 app.include_router(_copy_admin_router)
+app.include_router(_takion_router)
 
 # Smart Move Engine20 snapshot (read-only; the session gate below covers it like every /api route). Serves a file snapshot; no provider code.
 from smart_move_engine20_routes import router as _sm_engine20_router  # noqa: E402
@@ -679,6 +681,20 @@ def _start_user_copy_trading() -> None:
                  CP.queue_depth(), CP.sweep_state()["window_et"])
     except Exception:  # noqa: BLE001
         log.exception("COPY TRADING WORKER FAILED TO START - no user trade will be copied")
+
+
+@_startup
+def _start_takion_monitor() -> None:
+    """Takion DRY RUN: a third listener on the paper tracker's events that only writes what WOULD be sent, plus the
+    close-time warning. Does nothing until the admin switches monitoring on; contains no order call."""
+    try:
+        import demo_trade_service as dts
+        import takion_service as TS
+        if TS.on_paper_event not in dts.HOOKS:
+            dts.HOOKS.append(TS.on_paper_event)
+        TS.start_watch()
+    except Exception:  # noqa: BLE001
+        logging.getLogger("takion").exception("takion monitor startup failed")
 
 
 @_startup

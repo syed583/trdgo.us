@@ -1043,6 +1043,13 @@ export const api2 = {
 /** Earnings monitor: read-only views of the automatic upcoming-earnings scan, every model's stored prediction, detected changes, comparable-model consensus and accuracy. */
 export type EmPage = { date?: string; scope?: string; limit?: number; offset?: number; days?: number | ''; sm?: string };
 const emQs = (q: EmPage) => Object.entries(q).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
+/** Takion monitoring (admin only): read-only; there is no call that places or closes anything. */
+export const takion = {
+  view: (s?: AbortSignal) => request<any>('/api/takion/admin', s),
+  saveMapping: (body: { symbols: string; quantity: number; monitor: boolean }) =>
+    send<any>('/api/takion/admin/mapping', 'POST', body),
+};
+
 /** MT5 auto-trading (operator only). The password travels once, in the connect body, and is never read back. */
 export const mt5 = {
   status: (s?: AbortSignal) => request<any>('/api/mt5/status', s),

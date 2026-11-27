@@ -112,6 +112,7 @@ export const ADMIN_GROUP = (mt5Operator?: boolean): NavGroup[] => [{
     { to: '/admin/users', label: 'Users', icon: <Users size={S} /> },
     { to: '/admin/audit', label: 'Audit Log', icon: <ScrollText size={S} /> },
     { to: '/admin/workflow', label: 'Workflow', icon: <Waypoints size={S} /> },
+    { to: '/admin/takion', label: 'Takion Monitor', icon: <Link2 size={S} /> },
     { to: '/my-broker', label: 'My Broker', icon: <Link2 size={S} /> },
     { to: '/settings', label: 'Settings', icon: <Settings size={S} /> },
     ...(mt5Operator ? MT5_ITEMS : [])],

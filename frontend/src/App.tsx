@@ -63,6 +63,7 @@ const META_DETAIL = { base: '/meta', title: 'Agent 2', detail: (s: string, sig?:
 const CHATGPT_DETAIL = { base: '/chatgpt', title: 'Agent 6', detail: (s: string, sig?: AbortSignal) => api2.chatgptDetail(s, sig) };
 const MyBrokerPage = lazy(() => import('./pages/MyBrokerPage'));
 const CopyTradingPage = lazy(() => import('./pages/CopyTradingPage'));
+const TakionMonitorPage = lazy(() => import('./pages/TakionMonitorPage'));
 const OptionScannerPage = lazy(() => import('./pages/OptionScannerPage'));
 const UnusualActivityPage = lazy(() => import('./pages/UnusualActivityPage'));
 const InstitutionalPage = lazy(() => import('./pages/InstitutionalPage'));
@@ -528,6 +529,7 @@ function Shell() {
           <Route path="/admin/users" element={adminGate(<UsersPage ctx={ctx} />)} />
           <Route path="/admin/audit" element={adminGate(<AuditLogPage ctx={ctx} />)} />
           <Route path="/admin/workflow" element={adminGate(<WorkflowPage ctx={ctx} />)} />
+          <Route path="/admin/takion" element={adminGate(<TakionMonitorPage />)} />
           <Route path="/community" element={<CommunityPage ctx={ctx} />} />
 
           <Route path="*" element={<NotFound />} />
