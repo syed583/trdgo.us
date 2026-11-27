@@ -32,3 +32,12 @@ Details, differences from paper and open questions: docs/TAKION_USER_CONNECT_PLA
 - Known gap, not fixed: the MT5 safety sweep ignores early closes (release/kit-n: mt5_autotrade.py:61 and :1093,
   user_copy_service.py:878/:886).
 - Open questions are listed in docs/TAKION_USER_CONNECT_PLAN.md section 10.9; owner proposals are not yet decisions.
+
+## 2026-11-27 - read-only monitor built (safe mode)
+- Owner approved READING Takion data for account JSUH. Orders NOT approved. Loading any extension needs a separate
+  written approval from the owner; none given yet and nothing was loaded.
+- Built on branch feature/takion-monitor (merge of release/kit-n): admin page /admin/takion, dry-run log, close
+  warning, TAKION_ORDERS_ENABLED=false by default with no order code behind it, monitor extension + laptop viewer.
+- Not built: laptop-to-website feed (needs a login exception or a relay: owner's approval), close button, orders.
+- monitor/bin/TakionMonitor.dll SHA-256 987b730b2ba3a42a6af07ecad558da40c55188990003b58cbdc8130dd9a3182c
+- Known gap, not fixed: MT5 safety sweep ignores early closes (mt5_autotrade.py:61, :1093; user_copy_service.py:878, :886).
