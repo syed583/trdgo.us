@@ -17,6 +17,7 @@ import {
   Activity, AlertTriangle, Layers, Link2, Loader2, Power, RefreshCw, Table2, Trash2, TrendingUp, Wallet,
 } from 'lucide-react';
 import { api2 } from '../api/client';
+import MyMt5Report from './MyMt5Report';
 import { useApi } from '../hooks/useApi';
 import { PageHead } from './shared';
 import MyBrokerSymbols from './MyBrokerSymbols';
@@ -391,6 +392,7 @@ export default function MyBrokerPage() {
       )}
 
       {msg && <div className={`mb-msg${msg.bad ? ' bad' : ''}`}>{msg.text}</div>}
+      {acct && <MyMt5Report />}
     </div>
   );
 }

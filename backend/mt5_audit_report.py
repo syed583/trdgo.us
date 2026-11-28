@@ -183,6 +183,25 @@ def accounts() -> list:
     return out
 
 
+def user_report(username: str) -> dict:
+    """The same live view and log for ONE signed-in user's own account. Reasons in plain words; no code references."""
+    found = dict(accounts())
+    if username not in found:
+        return {"status": "NO_ACCOUNT", "detail": "no MT5 account is connected"}
+    out = report(found[username])
+    if out.get("status") != "OK":
+        return {"status": out.get("status"), "detail": "the report cannot be read"}
+    import user_mt5_store as store
+    for key in ("banner", "accounts"):
+        out.pop(key, None)
+    out["login"] = "****" + str(out["login"])[-2:]
+    out["log"] = [dict(r, reason=plain_text.plain(o.get("reason"), o.get("event")) or NOT_RECORDED)
+                  for r, o in zip(out["log"], store.orders_of(username, 100))]
+    for c in out["closed_today"]:
+        c["reason"] = plain_text.plain(c["reason"], "CLOSED") or NOT_RECORDED
+    return out
+
+
 def report(login: str = "") -> dict:
     found = accounts()
     logins = [l for _u, l in found]

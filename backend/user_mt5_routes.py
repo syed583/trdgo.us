@@ -141,6 +141,13 @@ def set_copy_settings(request: Request, payload: dict = Body(...)) -> dict:
 
 
 # --------------------------------------------------------------------------- G: symbol mapping
+@router.get("/report")
+def my_mt5_report(request: Request) -> dict:
+    """The signed-in user's OWN positions, record and order log. Read only; no other account can be named."""
+    import mt5_audit_report
+    return mt5_audit_report.user_report(_me(request))
+
+
 @router.get("/symbols")
 def my_symbols(request: Request) -> dict:
     """What this user has mapped, and which of our stocks are still unmapped."""

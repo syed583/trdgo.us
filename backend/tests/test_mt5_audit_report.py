@@ -152,6 +152,15 @@ def test_the_route_is_operator_only(monkeypatch):
     assert c.get("/api/mt5/audit-report?login=1").json() == {"status": "OK", "login": "1"}
 
 
+def test_a_users_report_is_their_own_in_plain_words_without_code_references(fake, monkeypatch):
+    monkeypatch.setattr(user_mt5_store, "orders_of", lambda u, n=100: [
+        {"at": NOW, "event": "SKIPPED", "symbol": "AAPL", "reason": "API_ERROR via mtapi.io"}])
+    assert A.user_report("someone-else")["status"] == "NO_ACCOUNT" and fake == []
+    r = A.user_report("user1")
+    assert r["status"] == "OK" and r["login"] == "****01" and "banner" not in r and "accounts" not in r
+    assert "mtapi" not in str(r) and r["log"][0]["reason"] == "The trading connection was not answering."
+
+
 # --------------------------------------------------------------------------- the Takion trade record
 def test_the_takion_record_groups_a_signal_and_never_claims_an_order():
     rows = [{"at": "2026-11-30T10:00:00-05:00", "signal": "ENTRY", "trade_id": 7, "strategy": "g", "symbol": "AMZN", "side": "LONG", "decision": "WOULD_SEND", "detail": "would send"},
