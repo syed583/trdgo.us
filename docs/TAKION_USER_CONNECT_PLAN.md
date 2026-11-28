@@ -606,3 +606,26 @@ paper; 3-second threshold.
 - Open: Takion's technical answers (audit questions 8-10); stop/target basis; one position per stock; close order near
   the bell; closes when a switch is off; position limit; lock; gap rule; daily loss limit; alerts; P&L difference;
   3-second threshold in regular hours.
+
+## 13. Order sender and written-answer check, 2026-11-28 (fakes only; no real order)
+
+Built: `backend/takion_sender.py` (durable command queue: one delivery, gates re-checked at delivery, 10 s expiry,
+15 s silence = unknown, never resent), signed arming (`TAKION_ARM_KEY`, exact typed sentence, per approval), connector
+relay to an `order_module/` folder. Off unless TAKION_SENDER_ENABLED=true.
+NOT built: the order module that would call Takion. Reason: the call that attaches a linked stop and target at the
+broker is not identified. The SDK has stop kinds (native, trailing, synthetic) and an order grouping call set on an
+order object; its send function takes no group, and two full-size resting sells could oversell.
+
+The owner holds the written original. It was not pasted and no copy is in the repository. "Owner's wording" below is
+the owner's own summary from the task message.
+
+| # | Point | Owner's wording | Status |
+|---|---|---|---|
+| 1a | Stop and target rest at the broker | "Takion has said in writing that stop and target orders are attached and that they hold at the broker." | confirmed in writing (owner's report; not seen) |
+| 1b | They survive the PC being off | not addressed in that wording | not confirmed in writing |
+| 1c | How to send them (call, order kind, linking so one cancels the other, routes, pre/after hours) | none | open - blocks the order module |
+| 2a | How fills, partial fills and closes are reported | none | not confirmed in writing |
+| 2b | Extension orders can be closed by hand in Takion | none (the 2015 guide says API orders do not appear in the application) | not confirmed in writing |
+| 3 | JSUH is live money despite SIMULATION markers | none (the owner states it is real) | not confirmed in writing |
+| 4 | A full account identifier for real trading | none | open |
+| - | Data fetch, display and execution at real-time bid/ask | "Takion confirmed in writing that the subscriber may fetch bid/ask and exchange data, show it to users, and execute trades at the real-time bid/ask." | confirmed in writing (owner's report; not seen) |

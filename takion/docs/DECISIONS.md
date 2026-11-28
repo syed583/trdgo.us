@@ -87,3 +87,11 @@ Details, differences from paper and open questions: docs/TAKION_USER_CONNECT_PLA
 - Gates for any order: TAKION_ORDERS_ENABLED, TAKION_LIVE_APPROVED + TAKION_LIVE_ACCOUNTS, a recorded approval
   (user, account, symbol, quantity <= 10, date; one entry), the user's switch, the order module reporting armed,
   and a broker adapter (not built). TAKION_SHARED_FEED_ENABLED, TAKION_CONNECTOR_ENABLED and orders stay off.
+
+## 2026-11-28 - order sender built to the module boundary
+- Owner's wording: "Takion has said in writing that stop and target orders are attached and that they hold at the
+  broker." Original held by the owner; not seen.
+- Built the queue sender, arming, reports and relay; fakes only. The order module (native Takion calls) is NOT built:
+  the exact method for linked resting stop and target is not identified. No real order, no extension load.
+- A close command tells the module to cancel the resting stop and target and wait for confirmation before closing.
+- Closes use the signed arming the trade was opened under; a switch turned off still blocks closes (open decision).

@@ -1,5 +1,7 @@
 """Takion laptop connector: reads the monitor extension's file and sends it to the website; writes the website's
-symbol list into the extension's settings. It handles NO Takion password and sends NO order anywhere.
+symbol list into the extension's settings. It handles NO Takion password and never talks to
+Takion itself. When an ORDER MODULE (not built) is present in order_module/, it hands that module the website's
+commands as files and returns the module's result files; without a fresh heartbeat from the module it fetches nothing.
 
     python connector.py pair --server https://your-site --code ABCDEFGHJK
     python connector.py run
@@ -23,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 STATE = HERE / "connector_state"
 MONITOR = HERE.parent / "monitor" / "bin"
 INTERVAL_S = 1.0
+ORDERS = HERE.parent / "order_module"
 
 
 class _Blob(ctypes.Structure):
@@ -84,6 +87,35 @@ def write_symbols(folder: Path, symbols) -> None:
         target.write_text(text, encoding="ascii")
 
 
+def module_state(folder: Path, now_ms: float) -> dict:
+    """What the order module says about itself (armed.json, rewritten every second). Stale or absent = not armed."""
+    try:
+        s = json.loads((folder / "armed.json").read_text(encoding="utf-8"))
+        if now_ms - float(s["utc_ms"]) <= 2000 and s.get("armed") is True:
+            return {"order_module_armed": True, "armed_ticket": str(s.get("ticket") or "")}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {"order_module_armed": False}
+
+
+def relay(server: str, key: str, folder: Path, armed: bool, send=post) -> None:
+    """Results out first, then (only for an armed module) new commands in. A command file is created once."""
+    for f in sorted((folder / "outbox").glob("*.json")):
+        send(server + "/api/takion/connector/report", json.loads(f.read_text(encoding="utf-8")), key)
+        f.unlink()
+    if not armed:
+        return
+    inbox = folder / "inbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    for cmd in send(server + "/api/takion/connector/commands", {}, key).get("commands") or []:
+        name = str(cmd.get("id") or "")
+        if not name.isalnum() or (inbox / (name + ".json")).exists() or (inbox / (name + ".done")).exists():
+            continue
+        tmp = inbox / (name + ".tmp")
+        tmp.write_text(json.dumps(cmd), encoding="utf-8")
+        tmp.replace(inbox / (name + ".json"))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -107,10 +139,13 @@ def main(argv=None) -> int:
     while True:
         snap = snapshot_to_send(MONITOR / "takion_snapshot.json", time.time() * 1000)
         try:
+            module = module_state(ORDERS, time.time() * 1000)
             if snap is None:
                 state = "waiting: Takion or the monitor extension is not writing"
             else:
-                res = post(server + "/api/takion/connector/snapshot", snap, key)
+                res = post(server + "/api/takion/connector/snapshot", dict(snap, **module), key)
+                if ORDERS.is_dir():
+                    relay(server, key, ORDERS, module["order_module_armed"])
                 write_symbols(MONITOR, res.get("symbols") or [])
                 state = "sending"
         except urllib.error.HTTPError as e:
