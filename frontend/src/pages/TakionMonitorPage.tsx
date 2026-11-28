@@ -124,6 +124,24 @@ export default function TakionMonitorPage() {
       </div>
 
       <div className="card tk-card">
+        <h3>Trade record (from our log only; Takion is not asked)</h3>
+        <table className="tk">
+          <thead><tr><th>Signal (New York)</th><th>Symbol</th><th>Side</th><th>Decision</th><th>Reason</th><th>Order sent</th><th>Fill</th><th>Stop sent</th><th>Target sent</th><th>Close signal</th><th>Close reason</th></tr></thead>
+          <tbody>
+            {(answered ? d.trades || [] : []).map((r: any, i: number) => (
+              <tr key={`${r.signal_at}-${i}`}>
+                <td>{r.signal_at ? String(r.signal_at).replace('T', ' ').slice(0, 19) : 'not recorded'}</td><td>{r.symbol}</td><td>{r.side}</td><td>{r.decision}</td>
+                <td className="wrap">{r.reason}</td><td>{r.order_sent}</td><td>{r.fill_status}</td><td>{r.stop_sent}</td><td>{r.target_sent}</td>
+                <td>{r.close_signal_at ? String(r.close_signal_at).replace('T', ' ').slice(0, 19) : '--'}</td><td>{r.close_reason}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {answered && (d.trades || []).length === 0 && <p>No Takion trade is recorded on this server.</p>}
+        <p>The bridge test attempts of 25 November were made from the laptop and are not in this server log (see takion/docs/PROGRESS.md).</p>
+      </div>
+
+      <div className="card tk-card">
         <h3>Log (dry run - nothing is sent)</h3>
         <table className="tk">
           <thead><tr><th>Time (New York)</th><th>Signal</th><th>Symbol</th><th>Action</th><th>Shares</th><th>Decision</th><th>Bid</th><th>Ask</th><th>Detail</th></tr></thead>

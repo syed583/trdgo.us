@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AlertTriangle, Info, RefreshCw } from 'lucide-react';
 import { mt5 } from '../api/client';
+import Mt5CopyAuditSection from './Mt5CopyAuditSection';
 import { useApi } from '../hooks/useApi';
 import { PageHead } from './shared';
 import './smart-move.css';
@@ -99,6 +100,7 @@ export function Mt5AccountView() {
           <tbody>{d.open_positions.map((p: any) => <tr key={p.trade_id}><td>#{p.trade_id} {p.strategy}</td><td><b>{p.symbol}</b></td><td>{p.broker_symbol}</td><td>{p.side}</td><td>{p.volume}</td><td>{p.ticket}</td><td>{p.price}</td><td>{p.sl}</td><td>{p.tp}</td><td>{p.opened_at}</td></tr>)}</tbody>
         </table></div>
       )}
+      <Mt5CopyAuditSection />
     </div>
   );
 }

@@ -36,6 +36,14 @@ def mt5_status(request: Request) -> dict:
     return {"status": "OK", **AT.status(), "open_positions": list(AT.open_positions().values())}
 
 
+@router.get("/audit-report")
+def mt5_audit_report_route(request: Request, login: str = "") -> dict:
+    """Read-only: one connected account's MT5 positions against our order log. Places and closes nothing."""
+    _require_operator(request)
+    import mt5_audit_report
+    return mt5_audit_report.report(login)
+
+
 @router.post("/connect")
 def mt5_connect(request: Request, payload: dict = Body(...)) -> dict:
     _require_operator(request)

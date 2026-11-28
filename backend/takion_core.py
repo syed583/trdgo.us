@@ -213,6 +213,27 @@ def close_warning(now_et: datetime, snapshot: Optional[dict], held_ms: Optional[
             "warn_from_et": start.strftime("%H:%M"), "after_close": after, "message": text}
 
 
+NOT_SENT = "never sent"
+
+
+def trade_log(rows: list[dict]) -> list[dict]:
+    """The recorded dry-run rows grouped per signal: what was decided, what (never) went to the broker, how the paper
+    trade closed. Reads only what is recorded; there is no order, fill, stop or target to report because none is sent."""
+    trades: dict = {}
+    for i, r in enumerate(sorted(rows, key=lambda x: str(x.get("at") or ""))):
+        key = (r.get("strategy"), r.get("trade_id")) if r.get("trade_id") is not None else ("row", i)
+        t = trades.setdefault(key, {"signal_at": None, "symbol": r.get("symbol"), "side": r.get("side"),
+                                    "decision": "not recorded", "reason": "not recorded", "order_sent": NOT_SENT,
+                                    "fill_status": NOT_SENT, "stop_sent": NOT_SENT, "target_sent": NOT_SENT,
+                                    "close_signal_at": None, "close_reason": "not recorded"})
+        if r.get("signal") == "ENTRY":
+            t.update(signal_at=r.get("at"), reason=r.get("detail") or "not recorded",
+                     decision={"WOULD_SEND": "accepted (dry run)", "SKIPPED": "skipped"}.get(r.get("decision"), "not recorded"))
+        elif r.get("signal") == "EXIT":
+            t.update(close_signal_at=r.get("at"), close_reason=r.get("reason_code") or "not recorded")
+    return sorted(trades.values(), key=lambda t: str(t["signal_at"] or t["close_signal_at"] or ""), reverse=True)
+
+
 def dry_run_entry(event: dict, symbols: list[str], qty: int, snapshot: Optional[dict], held_ms: Optional[float],
                   at: str) -> dict:
     """What WOULD happen to one Strategy Trades signal. Never calls ``send_order``."""

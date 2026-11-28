@@ -41,3 +41,16 @@ Details, differences from paper and open questions: docs/TAKION_USER_CONNECT_PLA
 - Not built: laptop-to-website feed (needs a login exception or a relay: owner's approval), close button, orders.
 - monitor/bin/TakionMonitor.dll SHA-256 987b730b2ba3a42a6af07ecad558da40c55188990003b58cbdc8130dd9a3182c
 - Known gap, not fixed: MT5 safety sweep ignores early closes (mt5_autotrade.py:61, :1093; user_copy_service.py:878, :886).
+
+## 2026-11-28 - audit from recorded logs: the 18:15 probe run is in the JSUH log (conflicts with the entry above)
+- The owner asked for an audit using existing logs. `Takion_JSUH_112726.log` records
+  `Loaded Takion Extension ...quote_probe\bin\TakionQuoteProbe.dll` at 09:15:21-807 New York and `Unloaded` at
+  09:19:17-838. `quote_probe.txt` has exactly one run: STARTED 14:15:21.819Z, STOPPED 14:19:17.837Z (the same
+  instants). No JZZZ log of that day loads the probe.
+- So the recorded evidence says that run was in the JSUH session. The owner's statement of 27 Nov said DEMO. Both are
+  kept here; the owner is to confirm. If it was JSUH, `TD_IsSimulation()` was true on JSUH, and Takion's log writes
+  `CustomRiskProfile SIMULATION JSUH`.
+- Orders: no JSUH log line with ORDER_ or ClId= (27 and 28 Nov). The only ORDER_SENT lines in all logs are six on
+  24 Nov (JZZZ), none sent by our code, all cancelled.
+- TAKION_ORDERS_ENABLED gates only the web app. The bridge DLL's SendOrder (Bridge.cpp:213) is gated by its own
+  armed setting (armed=NO) and demo checks, not by that variable.

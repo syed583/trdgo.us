@@ -130,7 +130,8 @@ def view(username: str) -> dict:
             "positions_readable": bool(snap) and snap.get("positions_readable") is True and state != "DOWN",
             "warning": core.close_warning(datetime.now(ET), snap, held) if m["monitor"] else None,
             "close_button": "not built: " + core.CLOSE_MANUALLY,
-            "log": read_log(username)}
+            "log": read_log(username),
+            "trades": core.trade_log(read_log(None, LOG_LIMIT))}
 
 
 def _notify(text: str) -> None:

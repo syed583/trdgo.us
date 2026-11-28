@@ -1053,6 +1053,7 @@ export const takion = {
 /** MT5 auto-trading (operator only). The password travels once, in the connect body, and is never read back. */
 export const mt5 = {
   status: (s?: AbortSignal) => request<any>('/api/mt5/status', s),
+  auditReport: (login: string) => request<any>(`/api/mt5/audit-report?login=${encodeURIComponent(login)}`),
   connect: (body: { login: string; password: string; server: string; base_url?: string; remember?: boolean }) => send<any>('/api/mt5/connect', 'POST', body),
   reconnect: () => send<any>('/api/mt5/reconnect', 'POST', {}),
   disconnect: (forget: boolean) => send<any>('/api/mt5/disconnect', 'POST', { forget }),
