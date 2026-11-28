@@ -12,6 +12,7 @@ data can never price or be shown to anyone. A user's account data (positions, li
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -248,6 +249,78 @@ def remove_approval(user: str) -> None:
 def approval_for(user: str, day: str) -> Optional[dict]:
     account = (_load("connectors.json").get(user) or {}).get("account")
     return next((a for a in approvals() if a["user"] == user and a["account"] == account and a["date"] == day), None)
+
+
+# ------------------------------------------------------------------------------------------------ signed arming
+def _arm_key() -> Optional[bytes]:
+    k = (os.getenv("TAKION_ARM_KEY") or "").strip()
+    return k.encode("utf-8") if len(k) >= 32 else None
+
+
+def _signature(row: dict, key: bytes) -> str:
+    body = json.dumps({k: row[k] for k in ("user", "account", "symbol", "quantity", "date", "approval", "armed_by", "armed_at")},
+                      sort_keys=True, separators=(",", ":"))
+    return hmac.new(key, body.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def arming_phrase(approval: dict) -> str:
+    return "ARM %s %s %d %s" % (approval["account"], approval["symbol"], approval["quantity"], approval["date"])
+
+
+def armings() -> list[dict]:
+    return list(_load("armings.json").get("armings") or [])
+
+
+def arm(user: str, day: str, phrase: str, by: str) -> dict:
+    """The owner's signed arming of one approved run. The exact sentence naming account, symbol, quantity and date
+    must be typed. Signed with TAKION_ARM_KEY, so a row edited on disk is not accepted."""
+    key = _arm_key()
+    if not key:
+        raise ValueError("TAKION_ARM_KEY is not set (32 characters or more)")
+    approval = approval_for(user, day)
+    if not approval:
+        raise ValueError("no written approval is recorded for this user and date")
+    if str(phrase or "").strip() != arming_phrase(approval):
+        raise ValueError("type exactly: %s" % arming_phrase(approval))
+    row = {k: approval[k] for k in ("user", "account", "symbol", "quantity", "date")}
+    row.update(approval=approval["recorded_at"], armed_by=by, armed_at=_now_iso())
+    row["signature"] = _signature(row, key)
+    with _lock:
+        _save("armings.json", {"armings": [a for a in armings() if a["user"] != user] + [row]})
+    return row
+
+
+def disarm(user: str) -> None:
+    with _lock:
+        _save("armings.json", {"armings": [a for a in armings() if a["user"] != user]})
+
+
+def ticket_of(row: dict) -> str:
+    return str(row.get("signature") or "")[:16]
+
+
+def arming_for(user: str, day: Optional[str] = None, ticket: Optional[str] = None) -> Optional[dict]:
+    """A valid signed arming: for a NEW entry the one for ``day`` that still matches the recorded approval; for a close,
+    the one (``ticket``) the trade was opened under, as long as the owner has not withdrawn it."""
+    key = _arm_key()
+    if not key:
+        return None
+    for a in armings():
+        try:
+            if a["user"] != user or not hmac.compare_digest(a["signature"], _signature(a, key)):
+                continue
+        except (KeyError, TypeError):
+            continue
+        if a["account"] != (_load("connectors.json").get(user) or {}).get("account"):
+            continue
+        if ticket is not None:
+            if ticket_of(a) == ticket:
+                return a
+            continue
+        ap = approval_for(user, day or "")
+        if ap and a["date"] == day and a["approval"] == ap["recorded_at"]:
+            return a
+    return None
 
 
 def live_accounts() -> set:

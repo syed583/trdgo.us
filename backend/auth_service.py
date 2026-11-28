@@ -335,7 +335,8 @@ def check_password(candidate: str) -> bool:
 
 # The laptop connector has no browser session: these two paths carry their own credential (a one-time pairing code, or
 # the device key issued for it). Open ONLY while the owner has set TAKION_CONNECTOR_ENABLED=true; off by default.
-TAKION_CONNECTOR_PATHS = ("/api/takion/connector/pair", "/api/takion/connector/snapshot")
+TAKION_CONNECTOR_PATHS = ("/api/takion/connector/pair", "/api/takion/connector/snapshot",
+                          "/api/takion/connector/commands", "/api/takion/connector/report")
 
 
 def is_public_path(path: str) -> bool:

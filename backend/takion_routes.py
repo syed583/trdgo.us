@@ -7,6 +7,7 @@ from datetime import datetime
 from fastapi import APIRouter, Body, HTTPException, Request
 
 import takion_connect as connect
+import takion_sender as sender
 import takion_service as svc
 import takion_trading as trading
 
@@ -144,6 +145,19 @@ def takion_approval(request: Request, payload: dict = Body(...)) -> dict:
     return {"status": "OK", "approvals": connect.approvals()}
 
 
+@router.post("/admin/arm")
+def takion_arm(request: Request, payload: dict = Body(...)) -> dict:
+    """The owner's signed arming of one approved run (or, with disarm=true, its withdrawal)."""
+    admin = _admin(request)
+    user = str(payload.get("user") or "")
+    if payload.get("disarm") is True:
+        connect.disarm(user)
+    else:
+        _checked(lambda: connect.arm(user, str(payload.get("date") or ""), payload.get("phrase"),
+                                     admin.get("username") or "admin"))
+    return {"status": "OK", "armed": [{k: v for k, v in a.items() if k != "signature"} for a in connect.armings()]}
+
+
 # ------------------------------------------------------------------------------- the laptop connector
 # Reached without a browser session (auth_service.is_public_path), only while TAKION_CONNECTOR_ENABLED=true.
 def _connector_on() -> None:
@@ -169,6 +183,29 @@ def takion_connector_snapshot(request: Request, payload: dict = Body(...)) -> di
     _checked(lambda: connect.receive(user, payload))
     trading.evaluate(user, datetime.now(svc.ET))
     return {"status": "OK", "symbols": connect.follow_list(user)}
+
+
+def _sender_user(request: Request) -> str:
+    _connector_on()
+    if not sender.enabled():
+        raise HTTPException(status_code=404, detail="Not found")
+    user = connect.user_of_key(request.headers.get("x-takion-device") or "")
+    if not user:
+        raise HTTPException(status_code=401, detail="Unknown or revoked device key.")
+    return user
+
+
+@router.post("/connector/commands")
+def takion_connector_commands(request: Request) -> dict:
+    """The user's own queued order commands, each once, only while every gate passes. 404 while the sender is off."""
+    return {"status": "OK", "commands": sender.pull(_sender_user(request))}
+
+
+@router.post("/connector/report")
+def takion_connector_report(request: Request, payload: dict = Body(...)) -> dict:
+    user = _sender_user(request)
+    _small(request)
+    return {"status": "OK", "applied": _checked(lambda: sender.report(user, payload))}
 
 
 @router.get("/me/log")

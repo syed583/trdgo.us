@@ -16,6 +16,7 @@ import takion_trading as T
 ET = ZoneInfo("America/New_York")
 NOON = datetime(2026, 11, 30, 12, 0, tzinfo=ET)              # a normal Monday
 ACC = "******AB"
+TICKETS: dict = {}
 FEED_USER, FEED_ACC = "feed-operator", "******UH"
 
 
@@ -67,10 +68,12 @@ def world(monkeypatch, tmp_path):
         d.clear()
     C._tries.clear()
     T._alerted.clear()
+    TICKETS.clear()
     for name in ("TAKION_ORDERS_ENABLED", "TAKION_LIVE_APPROVED", "TAKION_LIVE_ACCOUNTS", "TAKION_CONNECTOR_ENABLED",
-                 "TAKION_ALERT_WEBHOOK_URL"):
+                 "TAKION_ALERT_WEBHOOK_URL", "TAKION_SENDER_ENABLED"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("TAKION_SHARED_FEED_ENABLED", "true")
+    monkeypatch.setenv("TAKION_ARM_KEY", "k" * 40)
     monkeypatch.setenv("TAKION_FEED_USER", FEED_USER)
     monkeypatch.setenv("TAKION_FEED_ACCOUNT", FEED_ACC)
     monkeypatch.setattr(T, "BROKER", None)
@@ -90,6 +93,12 @@ def approve(user="u1", symbol="AMZN", quantity=10, day="2026-11-30"):
     return C.add_approval(user, C.status(user)["account"], symbol, quantity, day, "owner")
 
 
+def arm(user="u1", day="2026-11-30"):
+    ticket = C.ticket_of(C.arm(user, day, C.arming_phrase(C.approval_for(user, day)), "owner"))
+    TICKETS[user] = ticket
+    return ticket
+
+
 def connect_user(user="u1", s=None):
     key = C.pair(C.new_pair_code(user)["code"])
     C.receive(user, dict(s or snap(), order_module_armed=True))
@@ -98,7 +107,7 @@ def connect_user(user="u1", s=None):
 
 def mine(user="u1", armed=True, **kw):
     """A snapshot from a user's own connector."""
-    C.receive(user, snap(order_module_armed=armed, **kw))
+    C.receive(user, snap(order_module_armed=armed, **dict({"armed_ticket": TICKETS.get(user)}, **kw)))
 
 
 def ready(world, user="u1", **settings):
@@ -112,6 +121,8 @@ def ready(world, user="u1", **settings):
     feed()
     C.set_mapping("AMZN", "AMZN")
     approve(user)
+    arm(user)
+    mine(user)
     C.set_owner_rules({"level_basis": "distance", "position_rule": "one_per_symbol", "close_order": "reprice"})
     C.update_settings(user, dict({"shares": 10, "max_positions": 3}, **settings))
     C.update_settings(user, {"auto": True})
@@ -222,9 +233,10 @@ def test_a_users_own_quotes_are_dropped_and_price_nobody(world):
     connect_user("u2", snap(account="******CD"))
     C.update_settings("u2", {"shares": 10, "max_positions": 3, "auto": True})
     approve("u2")
+    arm("u2")
     world.setenv("TAKION_LIVE_ACCOUNTS", "%s,******CD" % ACC)
     mine("u1", bid=50.00, ask=50.02)                                # a user's connector claims other prices
-    C.receive("u2", snap(900.00, 900.02, account="******CD", order_module_armed=True))
+    C.receive("u2", snap(900.00, 900.02, account="******CD", order_module_armed=True, armed_ticket=TICKETS["u2"]))
     for user in ("u1", "u2"):
         stored = C.latest(user)[0]
         assert all("bid" not in r and "ask" not in r for r in stored["symbols"] + stored["positions"])
@@ -446,6 +458,8 @@ def test_a_paper_stop_does_not_close_the_users_position(world):
 def test_the_market_close_exit_follows_early_close_days(world, day, hh, mm, closes):
     broker = ready(world)
     approve(day="2026-11-%02d" % day)
+    arm(day="2026-11-%02d" % day)
+    mine()
     T.enter("u1", signal(), datetime(2026, 11, day, 11, 0, tzinfo=ET))
     mine(held=10)
     T.evaluate("u1", datetime(2026, 11, day, hh, mm, tzinfo=ET))
@@ -608,4 +622,4 @@ def test_no_takion_module_can_reach_a_broker():
     for name in ("takion_connect.py", "takion_trading.py"):
         text = (root / name).read_text(encoding="utf-8")
         assert "import socket" not in text and "urllib" not in text and "mt5_bridge" not in text, name
-    assert T.BROKER is None
+    assert T.BROKER is None                                       # the sender is off unless TAKION_SENDER_ENABLED

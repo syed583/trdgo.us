@@ -80,7 +80,12 @@ function Approvals({ d, run }: { d: any; run: (fn: () => Promise<any>) => void }
       </p>
       <table><tbody>{d.approvals.map((a: any) => (
         <tr key={a.user}><td>{a.user}</td><td>{a.account}</td><td>{a.symbol}</td><td>{a.quantity}</td><td>{a.date}</td><td>recorded by {a.recorded_by}</td>
-          <td><button type="button" onClick={() => run(() => takion.approval({ user: a.user, remove: true }))}>Withdraw</button></td></tr>))}</tbody></table>
+          <td><button type="button" onClick={() => {
+            const phrase = window.prompt(`To arm this run type exactly:\nARM ${a.account} ${a.symbol} ${a.quantity} ${a.date}`);
+            if (phrase) run(() => takion.arm({ user: a.user, date: a.date, phrase }));
+          }}>Arm</button>{' '}
+            <button type="button" onClick={() => run(() => takion.arm({ user: a.user, disarm: true }))}>Disarm</button>{' '}
+            <button type="button" onClick={() => run(() => takion.approval({ user: a.user, remove: true }))}>Withdraw</button></td></tr>))}</tbody></table>
     </div>
   );
 }

@@ -1058,6 +1058,7 @@ export const takion = {
   mapSymbol: (symbol: string, takion_symbol: string) => send<any>('/api/takion/admin/map', 'POST', { symbol, takion_symbol }),
   rules: (body: Record<string, string | null>) => send<any>('/api/takion/admin/rules', 'POST', body),
   approval: (body: Record<string, unknown>) => send<any>('/api/takion/admin/approval', 'POST', body),
+  arm: (body: Record<string, unknown>) => send<any>('/api/takion/admin/arm', 'POST', body),
 };
 
 /** MT5 auto-trading (operator only). The password travels once, in the connect body, and is never read back. */
