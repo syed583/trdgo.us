@@ -95,3 +95,40 @@ Details, differences from paper and open questions: docs/TAKION_USER_CONNECT_PLA
   the exact method for linked resting stop and target is not identified. No real order, no extension load.
 - A close command tells the module to cancel the resting stop and target and wait for confirmation before closing.
 - Closes use the signed arming the trade was opened under; a switch turned off still blocks closes (open decision).
+
+## 2026-11-28 - Takion written confirmations (vendor-confirmed, not implemented or tested)
+Status of every line in this list: **vendor-confirmed, not implemented or tested**. Source: Takion's written
+confirmations as the owner relayed them on 2026-11-28. The written original is held by the owner; it was not seen.
+
+1. JSUH is a real (live) trading account.
+2. Custom SDK extensions are authorized to submit orders.
+3. Native server-side stop-loss, take-profit, bracket and OCO orders are supported.
+4. Protective orders stay active if the computer shuts down or connectivity is lost.
+5. Stop-loss and take-profit can adjust to the actual entry execution price and filled quantity.
+6. Quantity-aware OCO and partial-fill handling are supported.
+7. Multiple independent trades in the same symbol are supported.
+8. Reduce-only exit orders are supported.
+9. SDK-generated orders can be managed by hand in the native Takion terminal.
+10. Manual changes and closures trigger SDK callbacks.
+11. Takion can provide a simulation account with equivalent SDK capabilities.
+12. Extension-level market data authorization is separate. Takion asks for the exact DLL name, version, identifying
+    hash and registration key where applicable.
+
+The exact SDK calls, order types and documentation for points 3 to 10 have not been received or identified.
+
+Approved rules (unchanged), with what the current local code does:
+
+| Approved rule | Current code | Match |
+|---|---|---|
+| Limit-order entry, no adverse slippage | entry priced at the ask (buy) or bid (short) | yes for the price; never sent |
+| Stop and target calculated from actual execution prices | available as the "distance" level basis | partly: a setting, not fixed |
+| Multiple entries in the same stock | one position per symbol | NO |
+| Market-order strategy exits | closes are limit-price orders | NO |
+| Auto Trading OFF stops new entries, existing positions stay managed | a switch turned off also blocks closes | NO |
+| No daily profit or loss limit | none | yes |
+| All strategy positions closed 15 minutes before market close | 15:45 New York, 12:45 on early-close days | yes in the web rules; never run live |
+| Application-only notifications | an optional webhook alert exists (off unless a URL is set) | NO |
+
+The rows marked NO or partly are gaps to build later. No strategy code was changed on 2026-11-28 for them.
+
+This updates the "not confirmed in writing" and "open" rows of plan section 13 as to vendor support only.

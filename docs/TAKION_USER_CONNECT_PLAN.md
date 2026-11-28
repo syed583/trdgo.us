@@ -629,3 +629,77 @@ the owner's own summary from the task message.
 | 3 | JSUH is live money despite SIMULATION markers | none (the owner states it is real) | not confirmed in writing |
 | 4 | A full account identifier for real trading | none | open |
 | - | Data fetch, display and execution at real-time bid/ask | "Takion confirmed in writing that the subscriber may fetch bid/ask and exchange data, show it to users, and execute trades at the real-time bid/ask." | confirmed in writing (owner's report; not seen) |
+
+## 14. Vendor-confirmed, not implemented or tested (2026-11-28; where section 13's status column differs, this wins)
+
+Status of every line in this list: **vendor-confirmed, not implemented or tested**. Source: Takion's written
+confirmations as the owner relayed them on 2026-11-28. The written original is held by the owner; it was not seen.
+
+1. JSUH is a real (live) trading account.
+2. Custom SDK extensions are authorized to submit orders.
+3. Native server-side stop-loss, take-profit, bracket and OCO orders are supported.
+4. Protective orders stay active if the computer shuts down or connectivity is lost.
+5. Stop-loss and take-profit can adjust to the actual entry execution price and filled quantity.
+6. Quantity-aware OCO and partial-fill handling are supported.
+7. Multiple independent trades in the same symbol are supported.
+8. Reduce-only exit orders are supported.
+9. SDK-generated orders can be managed by hand in the native Takion terminal.
+10. Manual changes and closures trigger SDK callbacks.
+11. Takion can provide a simulation account with equivalent SDK capabilities.
+12. Extension-level market data authorization is separate. Takion asks for the exact DLL name, version, identifying
+    hash and registration key where applicable.
+
+The exact SDK calls, order types and documentation for points 3 to 10 have not been received or identified.
+
+### 14.1 Approved rules and code gaps
+
+Approved rules (unchanged), with what the current local code does:
+
+| Approved rule | Current code | Match |
+|---|---|---|
+| Limit-order entry, no adverse slippage | entry priced at the ask (buy) or bid (short) | yes for the price; never sent |
+| Stop and target calculated from actual execution prices | available as the "distance" level basis | partly: a setting, not fixed |
+| Multiple entries in the same stock | one position per symbol | NO |
+| Market-order strategy exits | closes are limit-price orders | NO |
+| Auto Trading OFF stops new entries, existing positions stay managed | a switch turned off also blocks closes | NO |
+| No daily profit or loss limit | none | yes |
+| All strategy positions closed 15 minutes before market close | 15:45 New York, 12:45 on early-close days | yes in the web rules; never run live |
+| Application-only notifications | an optional webhook alert exists (off unless a URL is set) | NO |
+
+The rows marked NO or partly are gaps to build later. No strategy code was changed on 2026-11-28 for them.
+
+### 14.2 Remaining blockers
+
+1. Extension market-data permission: not yet requested in writing with the DLL details, and no whitelisting reply.
+2. The recorded entitlement results differ: DEMO user JZZZ at 10:07 UTC on 27 Nov read NOT_ENTITLED_FOR_EXTENSIONS
+   (masks 192 / 0, bridge DLL); the 14:15 UTC quote-probe run, in the JSUH log, read LIVE (masks 73727 / 73727).
+   Takion has not explained the difference.
+3. No simulation account with equivalent SDK permissions has been received.
+4. No SDK documentation or sample for linked server-side stop/target/OCO, reduce-only, multiple independent trades,
+   partial fills, or order and manual-change callbacks.
+5. The order module (the native Takion calls) does not exist.
+6. The code gaps in 14.1.
+7. Open from section 13: a full account identifier for real trading. Order routes and time-in-force values are not
+   confirmed, and none will be guessed.
+8. Conflicting evidence to clear with Takion: on JSUH, TD_IsSimulation() returned true and the log says
+   `CustomRiskProfile SIMULATION JSUH`, while Takion states that JSUH is live.
+9. The bridge DLL has no version resource, signature or unique identifier, so each rebuild changes its hash.
+10. Written confirmations are held by the owner; they are not in the repository and were not checked.
+11. Separate owner approvals are still needed for each extension load, each order test and the first live run.
+
+### 14.3 Test roadmap (written only; nothing run). Each step needs the previous one to pass and its own approval.
+
+| # | Step | Account | Passes when |
+|---|---|---|---|
+| 1 | Read-only bid, ask and last validation, after whitelisting | read only | values match the Takion window for the same symbol and time |
+| 2 | Market data entitlement verification (Level 1, Level 2, trade prints) | read only | extension entitlement flags and masks show each feed, and data arrives |
+| 3 | Simulation account connectivity | simulation | login in Takion, extension loads, account and positions read correctly |
+| 4 | Order execution (separate approval) | simulation | limit entry and market exit reported by callbacks; no price worse than the limit |
+| 5 | Server-side stop / target / OCO | simulation | orders rest at the server, one cancels the other, still there with the computer off |
+| 6 | Partial fills | simulation | protective quantity always equals the filled open quantity |
+| 7 | Multiple trades in one symbol | simulation | each trade keeps its own protection and closes alone |
+| 8 | Manual change and closure sync | simulation | callbacks update the app; no second close, no reversed position |
+| 9 | Disconnection and recovery | simulation | state rebuilt from Takion; no duplicate order |
+| 10 | End-to-end strategy run | simulation | entries, all exits and the 15-minute-before-close exit match the approved rules |
+
+Any step on the real account is outside this list and needs a new written approval.

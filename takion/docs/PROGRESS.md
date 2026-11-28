@@ -770,3 +770,7 @@ explicitly authorized building Phase 1 and required a stop before DLL loading.
 - Planned secret file: `takion/connector/local_secrets.json` (ignored by `takion/.gitignore`). Owner alone supplies secrets locally; never include them in chat or logs. Takion credentials should remain in the Takion login flow unless an actual integration need is established.
 - Step 2 pending: loopback DLL bridge, C# connector with visible log, HTTPS local stub, durable idempotency and fill reporting. All code confined to `takion/`.
 - Step 3 pending: owner-operated build/load/VPN/demo test, exactly one one-share signal, execution confirmed in Takion and stub, then retry/restart duplicate checks.
+
+## 2026-11-28 - vendor confirmations recorded, bridge DLL identified (documents only)
+- TakionBridge.dll unchanged, SHA-256 c9bf9e647376461219def2731bda6670c6360b79074765dacf8b64aea04d9b28. Email drafted
+  (EMAIL_TAKION_DRAFT.md), not sent. Plan section 14: blockers and test roadmap. Nothing built, loaded, tested or pushed.
