@@ -28,3 +28,8 @@ test('the account view warns in red, says why no order is sent and labels outsid
   assert.match(h, /No order will be sent/); assert.match(h, /opened outside Trade Go US/);
   assert.ok(!/type="password"/.test(h));
 });
+
+test('the shared feed panel says when quotes are unavailable and names the source', () => {
+  const h = render(<BoardRows view={{ ...view, shared_feed: { enabled: true, available: false, detail: 'no data from Takion for 20 s' }, board: [{ ...view.board[0], state: 'stale', bid: null, ask: null }] }} />);
+  assert.match(h, /source: Takion/); assert.match(h, /Quotes unavailable/); assert.ok(!/250\.10/.test(h));
+});

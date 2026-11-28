@@ -114,7 +114,9 @@ def takion_users(request: Request) -> dict:
     _admin(request)
     return {"status": "OK", "users": [connect.status(u) for u in connect.paired_users()],
             "symbol_map": connect.symbol_map(), "rules": connect.owner_rules(),
-            "connector_enabled": connect.connector_enabled()}
+            "connector_enabled": connect.connector_enabled(), "approvals": connect.approvals(),
+            "shared_feed": {"enabled": connect.feed_enabled(), "user": connect.feed_user(), "account": connect.feed_account(),
+                            "detail": connect.feed_snapshot()[2]}}
 
 
 @router.post("/admin/map")
@@ -128,6 +130,18 @@ def takion_map(request: Request, payload: dict = Body(...)) -> dict:
 def takion_rules(request: Request, payload: dict = Body(...)) -> dict:
     _admin(request)
     return {"status": "OK", "rules": _checked(lambda: connect.set_owner_rules(payload))}
+
+
+@router.post("/admin/approval")
+def takion_approval(request: Request, payload: dict = Body(...)) -> dict:
+    """Record (or, with remove=true, withdraw) the owner's written approval of one user's first live run."""
+    admin = _admin(request)
+    if payload.get("remove") is True:
+        connect.remove_approval(str(payload.get("user") or ""))
+    else:
+        _checked(lambda: connect.add_approval(payload.get("user"), payload.get("account"), payload.get("symbol"),
+                                              payload.get("quantity"), payload.get("date"), admin.get("username") or "admin"))
+    return {"status": "OK", "approvals": connect.approvals()}
 
 
 # ------------------------------------------------------------------------------- the laptop connector

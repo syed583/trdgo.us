@@ -16,6 +16,7 @@ import takion_trading as T
 ET = ZoneInfo("America/New_York")
 NOON = datetime(2026, 11, 30, 12, 0, tzinfo=ET)              # a normal Monday
 ACC = "******AB"
+FEED_USER, FEED_ACC = "feed-operator", "******UH"
 
 
 class FakeBroker:
@@ -69,16 +70,35 @@ def world(monkeypatch, tmp_path):
     for name in ("TAKION_ORDERS_ENABLED", "TAKION_LIVE_APPROVED", "TAKION_LIVE_ACCOUNTS", "TAKION_CONNECTOR_ENABLED",
                  "TAKION_ALERT_WEBHOOK_URL"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("TAKION_SHARED_FEED_ENABLED", "true")
+    monkeypatch.setenv("TAKION_FEED_USER", FEED_USER)
+    monkeypatch.setenv("TAKION_FEED_ACCOUNT", FEED_ACC)
     monkeypatch.setattr(T, "BROKER", None)
     monkeypatch.setattr(T, "CLOSE_RETRY_S", 0.0)
     monkeypatch.setattr(T, "FILL_GRACE_S", 0.0)
     return monkeypatch
 
 
+def feed(bid=100.00, ask=100.02, age=200, **kw):
+    """The shared data account pushes a snapshot (pairing it the first time)."""
+    if FEED_USER not in C.paired_users():
+        C.pair(C.new_pair_code(FEED_USER)["code"])
+    C.receive(FEED_USER, snap(bid, ask, age=age, account=FEED_ACC, **kw))
+
+
+def approve(user="u1", symbol="AMZN", quantity=10, day="2026-11-30"):
+    return C.add_approval(user, C.status(user)["account"], symbol, quantity, day, "owner")
+
+
 def connect_user(user="u1", s=None):
     key = C.pair(C.new_pair_code(user)["code"])
-    C.receive(user, s or snap())
+    C.receive(user, dict(s or snap(), order_module_armed=True))
     return key
+
+
+def mine(user="u1", armed=True, **kw):
+    """A snapshot from a user's own connector."""
+    C.receive(user, snap(order_module_armed=armed, **kw))
 
 
 def ready(world, user="u1", **settings):
@@ -89,7 +109,9 @@ def ready(world, user="u1", **settings):
     world.setenv("TAKION_LIVE_APPROVED", "true")
     world.setenv("TAKION_LIVE_ACCOUNTS", ACC)
     connect_user(user)
+    feed()
     C.set_mapping("AMZN", "AMZN")
+    approve(user)
     C.set_owner_rules({"level_basis": "distance", "position_rule": "one_per_symbol", "close_order": "reprice"})
     C.update_settings(user, dict({"shares": 10, "max_positions": 3}, **settings))
     C.update_settings(user, {"auto": True})
@@ -105,7 +127,7 @@ def signal(side="LONG", trade_id=1, **kw):
 def opened(world, side="LONG", user="u1"):
     broker = ready(world, user)
     T.on_paper_event(signal(side), NOON)
-    C.receive(user, snap(held=10 if side == "LONG" else -10))
+    mine(user, held=10 if side == "LONG" else -10)
     return broker
 
 
@@ -155,7 +177,7 @@ def test_only_a_masked_account_is_accepted_and_it_cannot_change(world):
     assert C.status("u1")["account_type"].startswith("real")
 
 
-def test_one_users_data_is_never_anothers(world):
+def test_one_users_positions_are_never_anothers(world):
     connect_user("u1", snap(held=10))
     connect_user("u2", snap(account="******CD"))
     C.set_mapping("AMZN", "AMZN")
@@ -163,14 +185,120 @@ def test_one_users_data_is_never_anothers(world):
 
 
 # --------------------------------------------------------------------------- quotes
-def test_the_board_shows_exchange_and_live_quote_then_stale(world):
-    connect_user()
+def test_the_shared_quote_is_shown_to_every_user_then_goes_stale(world):
+    feed()
+    connect_user("u1")
     C.set_mapping("AMZN", "AMZN")
-    row = T.board("u1")[0]
-    assert (row["exchange"], row["bid"], row["ask"], row["state"]) == ("NASDAQ", 100.00, 100.02, "live")
-    C.receive("u1", snap(age=3001))
+    for who in ("u1", "u2", "someone-not-paired"):
+        row = T.board(who)[0]
+        assert (row["exchange"], row["bid"], row["ask"], row["state"]) == ("NASDAQ", 100.00, 100.02, "live")
+    feed(age=3001)
     row = T.board("u1")[0]
     assert row["state"] == "stale" and row["bid"] is None and row["quote_utc_ms"] is None
+
+
+def test_the_total_age_counts_the_time_held_here(world):
+    feed(age=2500)
+    C.set_mapping("AMZN", "AMZN")
+    assert T.board("u1")[0]["state"] == "live"
+    snapshot, got = C._snaps[FEED_USER]
+    C._snaps[FEED_USER] = (snapshot, got - 0.9)                     # 2.5 s at source + 0.9 s here
+    assert T.board("u1")[0]["state"] == "stale"
+
+
+@pytest.mark.parametrize("break_it", [
+    lambda m: m.delenv("TAKION_SHARED_FEED_ENABLED"),
+    lambda m: m.setenv("TAKION_FEED_ACCOUNT", "******ZZ"),
+    lambda m: m.delenv("TAKION_FEED_USER")])
+def test_without_the_configured_feed_there_is_no_quote_and_no_entry(world, break_it):
+    broker = ready(world)
+    break_it(world)
+    assert T.board("u1")[0]["bid"] is None
+    assert T.enter("u1", signal(), NOON) == "SKIPPED" and broker.entries == []
+
+
+def test_a_users_own_quotes_are_dropped_and_price_nobody(world):
+    broker = ready(world)
+    connect_user("u2", snap(account="******CD"))
+    C.update_settings("u2", {"shares": 10, "max_positions": 3, "auto": True})
+    approve("u2")
+    world.setenv("TAKION_LIVE_ACCOUNTS", "%s,******CD" % ACC)
+    mine("u1", bid=50.00, ask=50.02)                                # a user's connector claims other prices
+    C.receive("u2", snap(900.00, 900.02, account="******CD", order_module_armed=True))
+    for user in ("u1", "u2"):
+        stored = C.latest(user)[0]
+        assert all("bid" not in r and "ask" not in r for r in stored["symbols"] + stored["positions"])
+    T.on_paper_event(signal(), NOON)
+    assert sorted((u, o["limit_price"]) for u, o in broker.entries) == [("u1", 100.02), ("u2", 100.02)]
+
+
+def test_the_data_account_never_trades_and_cannot_be_approved(world):
+    broker = ready(world)
+    C.update_settings(FEED_USER, {"shares": 10, "max_positions": 3, "auto": True})
+    with pytest.raises(ValueError, match="quotes only"):
+        approve(FEED_USER)
+    world.setenv("TAKION_LIVE_ACCOUNTS", "%s,%s" % (ACC, FEED_ACC))
+    assert T.enter(FEED_USER, signal(), NOON) == "SKIPPED"
+    assert broker.entries == [] and "never trades" in svc.read_log(FEED_USER)[0]["detail"]
+
+
+def test_a_second_user_logged_in_to_the_data_account_cannot_trade_either(world):
+    ready(world)
+    connect_user("u3", snap(account=FEED_ACC))
+    assert C.is_data_account("u3") is True
+
+
+def test_only_the_data_connector_is_asked_to_follow_symbols(world):
+    C.set_mapping("AMZN", "AMZN")
+    assert C.follow_list(FEED_USER) == ["AMZN"] and C.follow_list("u1") == []
+
+
+# --------------------------------------------------------------------------- the first live run
+def test_an_approval_is_at_most_ten_shares_for_a_mapped_symbol_of_a_paired_account(world):
+    ready(world)
+    for bad in (("u1", ACC, "AMZN", 11, "2026-11-30"), ("u1", ACC, "AMZN", 0, "2026-11-30"),
+                ("u1", "******ZZ", "AMZN", 10, "2026-11-30"), ("u1", ACC, "TSLA", 10, "2026-11-30"),
+                ("u1", ACC, "AMZN", 10, "tomorrow"), ("nobody", ACC, "AMZN", 10, "2026-11-30")):
+        with pytest.raises(ValueError):
+            C.add_approval(*bad, "owner")
+
+
+@pytest.mark.parametrize("change,word", [
+    (lambda: C.remove_approval("u1"), "no written approval"),
+    (lambda: approve(day="2026-12-01"), "no written approval"),
+    (lambda: (C.set_mapping("MSFT", "MSFT"), approve(symbol="MSFT")), "for MSFT only"),
+    (lambda: C.update_settings("u1", {"shares": 11}), "exceed the approved quantity"),
+    (lambda: approve(quantity=5), "exceed the approved quantity")])
+def test_an_entry_outside_the_written_approval_is_refused(world, change, word):
+    broker = ready(world)
+    change()
+    assert T.enter("u1", signal(), NOON) == "SKIPPED"
+    assert broker.entries == [] and word in svc.read_log("u1")[0]["detail"]
+
+
+def test_the_first_run_is_one_entry_of_ten_shares(world):
+    broker = ready(world)
+    T.enter("u1", signal(), NOON)
+    mine(held=10)
+    T.evaluate("u1", datetime(2026, 11, 30, 15, 45, tzinfo=ET))
+    mine(held=0)
+    assert T.enter("u1", signal(trade_id=2), NOON) == "SKIPPED"
+    assert [o["shares"] for _u, o in broker.entries] == [10] and "already been used" in svc.read_log("u1")[0]["detail"]
+
+
+@pytest.mark.parametrize("armed", [False, None])
+def test_an_unarmed_order_module_means_no_order(world, armed):
+    broker = ready(world)
+    mine(armed=armed)
+    assert T.enter("u1", signal(), NOON) == "SKIPPED"
+    assert broker.entries == [] and "not armed" in svc.read_log("u1")[0]["detail"]
+
+
+def test_the_stop_and_target_go_to_the_broker_with_the_entry(world):
+    broker = ready(world)
+    T.enter("u1", signal(), NOON)
+    order = broker.entries[0][1]
+    assert order["stop"] < order["limit_price"] < order["target"] and only()["warning"] is None
 
 
 # --------------------------------------------------------------------------- the switches
@@ -238,11 +366,11 @@ def test_only_the_users_own_account_is_traded(world):
 
 @pytest.mark.parametrize("change,word", [
     (lambda: C.set_mapping("AMZN", ""), "no Takion mapping"),
-    (lambda: C.receive("u1", snap(age=3001)), "stale"),
-    (lambda: C.receive("u1", snap(held=5)), "already holds"),
-    (lambda: C.receive("u1", snap(positions_readable=False)), "cannot be read"),
-    (lambda: C.receive("u1", snap(md_connected=False)), "not live"),
-    (lambda: C.update_settings("u1", {"shares": 600}), "maximum"),
+    (lambda: feed(age=3001), "stale"),
+    (lambda: mine(held=5), "already holds"),
+    (lambda: mine(positions_readable=False), "cannot be read"),
+    (lambda: mine(md_connected=False), "not live"),
+    (lambda: mine(limits={"max_order_size": 5}), "maximum"),
 ])
 def test_an_entry_is_refused_with_its_reason(world, change, word):
     broker = ready(world)
@@ -253,7 +381,7 @@ def test_an_entry_is_refused_with_its_reason(world, change, word):
 
 def test_the_position_limit_counts_outside_positions(world):
     broker = ready(world, max_positions=1)
-    C.receive("u1", snap(positions=[{"symbol": "MSFT", "shares": 3, "avg_price": 1.0}]))
+    mine(positions=[{"symbol": "MSFT", "shares": 3, "avg_price": 1.0}])
     assert T.enter("u1", signal(), NOON) == "SKIPPED" and broker.entries == []
 
 
@@ -285,7 +413,7 @@ def test_a_fill_without_confirmed_broker_stop_and_target_is_warned(world):
     ("SHORT", 100.98, 101.00, "STOP"), ("SHORT", 98.90, 98.95, "TARGET")])
 def test_stop_and_target_close_on_the_users_own_bid_or_ask(world, side, bid, ask, reason):
     broker = opened(world, side)
-    C.receive("u1", snap(bid, ask, held=10 if side == "LONG" else -10))
+    feed(bid, ask)
     T.evaluate("u1", NOON)
     ((_, order),) = broker.closes
     assert order["close_reason"] == reason and order["close_price"] == (bid if side == "LONG" else ask)
@@ -294,10 +422,10 @@ def test_stop_and_target_close_on_the_users_own_bid_or_ask(world, side, bid, ask
 
 def test_breakeven_moves_the_stop_to_the_fill_at_point_four_atr(world):
     broker = opened(world)                                      # fill 100.02, target distance 1.0 = 0.5 ATR, ATR 2.0
-    C.receive("u1", snap(100.81, 100.83, held=10))              # +0.79 < 0.80
+    feed(100.81, 100.83)              # +0.79 < 0.80
     T.evaluate("u1", NOON)
     assert only()["stop"] == 99.02 and broker.moves == []
-    C.receive("u1", snap(100.82, 100.84, held=10))              # +0.80
+    feed(100.82, 100.84)              # +0.80
     T.evaluate("u1", NOON)
     assert only()["stop"] == 100.02 and broker.moves == [("u1", 100.02)] and broker.closes == []
 
@@ -317,8 +445,9 @@ def test_a_paper_stop_does_not_close_the_users_position(world):
 @pytest.mark.parametrize("day,hh,mm,closes", [(30, 15, 44, 0), (30, 15, 45, 1), (27, 12, 44, 0), (27, 12, 45, 1)])
 def test_the_market_close_exit_follows_early_close_days(world, day, hh, mm, closes):
     broker = ready(world)
+    approve(day="2026-11-%02d" % day)
     T.enter("u1", signal(), datetime(2026, 11, day, 11, 0, tzinfo=ET))
-    C.receive("u1", snap(held=10))
+    mine(held=10)
     T.evaluate("u1", datetime(2026, 11, day, hh, mm, tzinfo=ET))
     assert len(broker.closes) == closes
     if closes:
@@ -339,8 +468,9 @@ def eod():
 @pytest.mark.parametrize("break_it,word", [
     (lambda m: m.delenv("TAKION_ORDERS_ENABLED"), "global order switch"),
     (lambda m: C.update_settings("u1", {"auto": False}), "auto-trade is off"),
-    (lambda m: C.receive("u1", snap(held=10, age=9000)), "no fresh quote"),
-    (lambda m: C.receive("u1", snap(held=10, md_connected=False)), "cannot be read")])
+    (lambda m: feed(age=9000), "no fresh quote"),
+    (lambda m: mine(held=10, md_connected=False), "cannot be read"),
+    (lambda m: mine(held=10, armed=False), "not armed")])
 def test_a_close_that_cannot_be_sent_is_a_red_warning_and_an_alert(world, break_it, word):
     broker = opened(world)
     alerts = []
@@ -375,7 +505,7 @@ def test_a_partial_close_keeps_the_rest_open_and_warned(world):
 
 def test_a_position_gone_at_takion_is_recorded_and_not_closed_again(world):
     broker = opened(world)
-    C.receive("u1", snap(held=0))
+    mine(held=0)
     T.evaluate("u1", NOON)
     assert only()["status"] == "CLOSED_AT_BROKER" and broker.closes == []
 
@@ -383,7 +513,7 @@ def test_a_position_gone_at_takion_is_recorded_and_not_closed_again(world):
 # --------------------------------------------------------------------------- positions opened elsewhere
 def test_outside_positions_are_read_only_and_never_closed(world):
     broker = ready(world)
-    C.receive("u1", snap(held=25))
+    mine(held=25)
     row = T.monitor("u1")[0]
     assert row["origin"] == "opened outside Trade Go US" and row["stop"] is None
     T.evaluate("u1", eod())
@@ -392,7 +522,7 @@ def test_outside_positions_are_read_only_and_never_closed(world):
 
 def test_only_our_own_shares_are_closed(world):
     broker = opened(world)
-    C.receive("u1", snap(held=35))
+    mine(held=35)
     T.evaluate("u1", eod())
     assert broker.closes[0][1]["close_quantity"] == 10
 
@@ -415,7 +545,7 @@ def test_connector_routes_need_the_switch_and_the_device_key_and_return_no_order
     key = c.post("/api/takion/connector/pair", json={"code": C.new_pair_code("u1")["code"]}).json()["device_key"]
     C.set_mapping("AMZN", "AMZN")
     r = c.post("/api/takion/connector/snapshot", json=snap(), headers={"X-Takion-Device": key})
-    assert r.status_code == 200 and r.json() == {"status": "OK", "symbols": ["AMZN"]}
+    assert r.status_code == 200 and r.json() == {"status": "OK", "symbols": []}      # not the data account
 
 
 def test_a_user_sees_only_their_own_and_owner_routes_are_admin_only(world):
@@ -434,6 +564,7 @@ def test_a_user_sees_only_their_own_and_owner_routes_are_admin_only(world):
     assert c.get("/api/takion/admin/users").status_code == 403
     assert c.post("/api/takion/admin/map", json={"symbol": "A", "takion_symbol": "A"}).status_code == 403
     assert c.post("/api/takion/admin/rules", json={}).status_code == 403
+    assert c.post("/api/takion/admin/approval", json={}).status_code == 403
     who["user"] = {"username": "boss", "role": "admin"}
     users = c.get("/api/takion/admin/users").json()["users"]
     assert users[0]["user"] == "u1" and "positions" not in users[0]

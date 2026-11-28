@@ -764,6 +764,7 @@ export const api2 = {
   myMt5Preview: (s?: AbortSignal) => request<any>('/api/me/mt5/preview', s),
   // G - per-user symbol mapping
   myMt5Symbols: (s?: AbortSignal) => request<any>('/api/me/mt5/symbols', s),
+  myMt5Report: () => request<any>('/api/me/mt5/report'),
   myMt5SymbolSearch: (q: string, s?: AbortSignal) =>
     request<any>(`/api/me/mt5/symbols/search?q=${encodeURIComponent(q)}`, s),
   myMt5MapSymbol: (symbol: string, broker_symbol: string) =>
@@ -1056,6 +1057,7 @@ export const takion = {
   users: (s?: AbortSignal) => request<any>('/api/takion/admin/users', s),
   mapSymbol: (symbol: string, takion_symbol: string) => send<any>('/api/takion/admin/map', 'POST', { symbol, takion_symbol }),
   rules: (body: Record<string, string | null>) => send<any>('/api/takion/admin/rules', 'POST', body),
+  approval: (body: Record<string, unknown>) => send<any>('/api/takion/admin/approval', 'POST', body),
 };
 
 /** MT5 auto-trading (operator only). The password travels once, in the connect body, and is never read back. */

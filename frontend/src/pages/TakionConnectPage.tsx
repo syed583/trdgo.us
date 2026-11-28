@@ -60,6 +60,31 @@ export function MyAccount({ view, since = 0 }: { view: any; since?: number }) {
   );
 }
 
+function Approvals({ d, run }: { d: any; run: (fn: () => Promise<any>) => void }) {
+  const [f, setF] = useState({ user: '', symbol: '', quantity: '10', date: '' });
+  const target = d.users.find((u: any) => u.user === f.user);
+  const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
+  return (
+    <div className="card">
+      <h3>Owner: written approval of a first live run</h3>
+      <p>Shared data account: {d.shared_feed.enabled ? `${v(d.shared_feed.account)} (user ${v(d.shared_feed.user)}) - ${d.shared_feed.detail || 'receiving'}` : 'feed switched off'}. It never trades.</p>
+      <p>
+        <label>User <select value={f.user} onChange={set('user')}><option value="">choose</option>{d.users.map((u: any) => <option key={u.user} value={u.user}>{u.user} {u.account}</option>)}</select></label>{' '}
+        <label>Symbol <input value={f.symbol} onChange={set('symbol')} size={8} /></label>{' '}
+        <label>Shares (10 at most) <input value={f.quantity} onChange={set('quantity')} size={4} /></label>{' '}
+        <label>Date <input type="date" value={f.date} onChange={set('date')} /></label>{' '}
+        <button type="button" disabled={!target || !f.symbol || !f.date} onClick={() => {
+          if (!window.confirm(`Record approval: account ${target.account}, ${f.symbol.toUpperCase()}, ${f.quantity} shares, ${f.date}?`)) return;
+          run(() => takion.approval({ user: f.user, account: target.account, symbol: f.symbol, quantity: Number(f.quantity), date: f.date }));
+        }}>Record approval</button>
+      </p>
+      <table><tbody>{d.approvals.map((a: any) => (
+        <tr key={a.user}><td>{a.user}</td><td>{a.account}</td><td>{a.symbol}</td><td>{a.quantity}</td><td>{a.date}</td><td>recorded by {a.recorded_by}</td>
+          <td><button type="button" onClick={() => run(() => takion.approval({ user: a.user, remove: true }))}>Withdraw</button></td></tr>))}</tbody></table>
+    </div>
+  );
+}
+
 function Owner({ say }: { say: (s: string) => void }) {
   const info = useApi<any>((s?: AbortSignal) => takion.users(s), []);
   const [sym, setSym] = useState('');
@@ -82,6 +107,7 @@ function Owner({ say }: { say: (s: string) => void }) {
           <table><thead><tr><th>User</th><th>Connected</th><th>Account</th><th>Type</th><th>Last data</th></tr></thead>
             <tbody>{d.users.map((u: any) => <tr key={u.user}><td>{u.user}</td><td>{u.connected ? 'yes' : `no - ${u.detail}`}</td><td>{v(u.account)}</td><td>{u.account_type}</td><td>{v(u.last_data)}</td></tr>)}</tbody></table>)}
       </div>
+      <Approvals d={d} run={run} />
       <div className="card">
         <h3>Owner: symbol mapping</h3>
         <p>A symbol with no row here does not trade.</p>

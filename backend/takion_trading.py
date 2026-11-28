@@ -5,8 +5,9 @@ NOTHING HERE CAN REACH TAKION. Orders go through ``BROKER``, an object with ``pl
 logged refusal. Tests put a fake in its place to prove the rules. The exit rules are Strategy Trades' own functions
 (``demo_trade_service``), called and not changed.
 
-Every order needs ALL of: TAKION_ORDERS_ENABLED, the owner's live approval for that account, the user's own switch,
-and an adapter. That includes CLOSING orders (the owner's rule "trades go out only when both are on"): when a switch
+Every price comes from the SHARED DATA FEED (takion_connect.feed_row); a user's own connector supplies positions and
+limits only. Every order needs ALL of: TAKION_ORDERS_ENABLED, the owner's live approval for that account, the user's
+own switch, the user's order module reporting that it is armed, and an adapter. That includes CLOSING orders (the owner's rule "trades go out only when both are on"): when a switch
 is off, an exit that falls due raises a red warning to close by hand instead.
 """
 from __future__ import annotations
@@ -79,6 +80,11 @@ def send_blockers(username: str) -> list[str]:
         out.append("the owner has not approved live running for this account")
     if not connect.settings(username)["auto"]:
         out.append("auto-trade is off for this user")
+    if connect.is_data_account(username):
+        out.append("this is the shared data account: quotes only, it never trades")
+    own, own_held = connect.latest(username)
+    if not own or own.get("order_module_armed") is not True or core.feed_state(own, own_held)[0] != "LIVE":
+        out.append("the order module on the user's computer is not armed")
     if BROKER is None:
         out.append("order sending to Takion is not built")
     return out
@@ -95,9 +101,12 @@ def entry_blockers(username: str) -> list[str]:
     snap, held = connect.latest(username)
     state, why = core.feed_state(snap, held)
     if state != "LIVE":
-        out.append("Takion data is not live: %s" % why)
+        out.append("the user's Takion connection is not live: %s" % why)
     elif snap.get("positions_readable") is not True:
         out.append("Takion positions cannot be read")
+    _snap, _held_ms, feed_why = connect.feed_snapshot()
+    if feed_why:
+        out.append("shared quotes unavailable: %s" % feed_why)
     return out
 
 
@@ -140,9 +149,19 @@ def enter(username: str, event: dict, now: datetime) -> str:
         takion_symbol = connect.symbol_map().get(symbol)
         if not takion_symbol:
             return skip("%s has no Takion mapping" % symbol)
-        snap, held_ms = connect.latest(username)
-        row = core.symbol_row(snap, takion_symbol)
-        quote = core.fresh_quote(row, held_ms)
+        approval = connect.approval_for(username, now.astimezone(ET).date().isoformat())
+        if not approval:
+            return skip("no written approval is recorded for this user, account and date")
+        if approval["symbol"] != symbol:
+            return skip("the approval for today is for %s only" % approval["symbol"])
+        if any(t["user"] == username and t.get("approval") == approval["recorded_at"]
+               and t["status"] != "REJECTED" for t in trades()):
+            return skip("the approved first run (one entry) has already been used")
+        if connect.settings(username)["shares"] > min(approval["quantity"], connect.FIRST_RUN_MAX_SHARES):
+            return skip("shares %d exceed the approved quantity %d" % (
+                connect.settings(username)["shares"], approval["quantity"]))
+        snap, _held_ms = connect.latest(username)
+        row, quote = connect.feed_row(takion_symbol)
         if not quote:
             return skip("quote is stale (older than %d s) or missing" % (core.QUOTE_MAX_AGE_MS // 1000))
         mine = [t for t in trades() if t["user"] == username and t["status"] in OPEN_STATES]
@@ -168,7 +187,7 @@ def enter(username: str, event: dict, now: datetime) -> str:
                  "session": now.astimezone(ET).date().isoformat(), "entry_bid": bid, "entry_ask": ask,
                  "limit_price": price, "entry_price": None, "stop": lv[0], "target": lv[1],
                  "score_at_entry": event.get("score"), "status": "SENDING", "warning": None, "close_reason": None,
-                 "close_try": 0.0}
+                 "close_try": 0.0, "approval": approval["recorded_at"]}
         _put(trade)                                      # durable BEFORE the broker is asked: never sent twice
         _log(username, "ORDER_SENT", trade, "%s %d at %.2f, stop %.2f, target %.2f" % (
             side, trade["shares"], price, lv[0], lv[1]), now, bid=bid, ask=ask, trade_id=trade["trade_id"])
@@ -210,7 +229,7 @@ def close(trade: dict, reason: str, now: datetime) -> str:
     snap, held_ms = connect.latest(trade["user"])
     if core.feed_state(snap, held_ms)[0] != "LIVE" or snap.get("positions_readable") is not True:
         why.append("Takion cannot be read")
-    quote = core.fresh_quote(core.symbol_row(snap, trade["takion_symbol"]), held_ms)
+    _row, quote = connect.feed_row(trade["takion_symbol"])
     if not quote:
         why.append("no fresh quote")
     sign = 1 if trade["side"] == "LONG" else -1
@@ -273,7 +292,7 @@ def evaluate(username: str, now: datetime) -> None:
             local = now.astimezone(ET)
             cut = dts.eod_cutoff(day)
             due = day < local.date() or (cut is not None and local >= cut)
-            quote = core.fresh_quote(core.symbol_row(snap, trade["takion_symbol"]), held_ms) if readable else None
+            quote = connect.feed_row(trade["takion_symbol"])[1] if readable else None
             reason = None
             if quote:
                 mark = quote[0] if sign > 0 else quote[1]
@@ -324,16 +343,25 @@ def watch_tick(now: Optional[datetime] = None) -> None:
 
 # ------------------------------------------------------------------------------------------------ views
 def board(username: str) -> list[dict]:
-    """The user's own Takion quote for every mapped Strategy Trades symbol."""
-    snap, held_ms = connect.latest(username)
+    """The shared feed's quote for every mapped Strategy Trades symbol: the same for every user."""
     out = []
     for symbol, takion_symbol in sorted(connect.symbol_map().items()):
-        row = core.symbol_row(snap, takion_symbol) or {}
-        q = core.fresh_quote(row, held_ms)
+        row, q = connect.feed_row(takion_symbol)
         out.append({"symbol": symbol, "takion_symbol": takion_symbol, "exchange": row.get("exchange") or "not reported",
                     "bid": q[0] if q else None, "ask": q[1] if q else None, "quote_age_ms": q[2] if q else None,
                     "quote_utc_ms": row.get("quote_utc_ms") if q else None, "state": "live" if q else "stale"})
     return out
+
+
+def _priced(snapshot: Optional[dict]) -> Optional[dict]:
+    """The user's own positions marked with the SHARED feed's prices (their connector sends none)."""
+    if not snapshot:
+        return snapshot
+    rows = []
+    for p in snapshot.get("positions") or []:
+        _row, q = connect.feed_row(p.get("symbol"))
+        rows.append(dict(p, bid=q[0] if q else None, ask=q[1] if q else None, quote_age_ms=q[2] if q else None))
+    return dict(snapshot, positions=rows)
 
 
 def monitor(username: str) -> list[dict]:
@@ -348,7 +376,7 @@ def monitor(username: str) -> list[dict]:
                     target=t["target"], score=t.get("score_at_entry"), status=t["status"], warning=t.get("warning"),
                     close_reason=t.get("close_reason"), our_shares=t["shares"])
 
-    for p in core.positions_view(snap, held_ms):
+    for p in core.positions_view(_priced(snap), held_ms):
         seen.add(p["symbol"])
         t = by_symbol.get(p["symbol"])
         same = t and (t["side"] == p["side"])
@@ -370,7 +398,10 @@ def monitor(username: str) -> list[dict]:
 
 def my_view(username: str) -> dict:
     snap, _held_ms = connect.latest(username)
-    return {"status": "OK", "connector_enabled": connect.connector_enabled(), "connection": connect.status(username),
+    _f, _h, feed_why = connect.feed_snapshot()
+    today = datetime.now(ET).date().isoformat()
+    return {"status": "OK", "shared_feed": {"enabled": connect.feed_enabled(), "available": not feed_why, "detail": feed_why},
+            "approval": connect.approval_for(username, today), "connector_enabled": connect.connector_enabled(), "connection": connect.status(username),
             "settings": connect.settings(username), "blockers": entry_blockers(username),
             "quote_max_age_s": core.QUOTE_MAX_AGE_MS / 1000, "board": board(username),
             "positions": monitor(username),

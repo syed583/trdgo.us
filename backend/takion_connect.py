@@ -2,7 +2,12 @@
 
 The user logs in inside Takion on their own laptop. This server never receives a Takion password or Takion token; it
 issues its OWN device key to the connector and stores only that key's SHA-256. Snapshots are held in memory, one per
-user, and are shown only to that user (and, as connection status only, to an administrator).
+user.
+
+QUOTES come from exactly one place, the SHARED DATA ACCOUNT (the connector of the user named in TAKION_FEED_USER,
+logged in to the masked account TAKION_FEED_ACCOUNT, only while TAKION_SHARED_FEED_ENABLED=true). That feed is shown
+to every signed-in user and prices every order. Every OTHER connector's quotes are dropped on arrival, so a user's own
+data can never price or be shown to anyone. A user's account data (positions, limits) is shown only to that user.
 """
 from __future__ import annotations
 
@@ -13,7 +18,7 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Optional
 
 import takion_core as core
@@ -132,6 +137,8 @@ def receive(username: str, snapshot: dict) -> None:
                 _snaps.pop(username, None)
                 raise ValueError("a different Takion account is logged in; disconnect and pair again")
             rec["account"] = account
+        if username != feed_user():
+            snapshot = _without_quotes(snapshot)             # only the shared data account may supply a price
         rec["last_data"] = _now_iso()
         _snaps[username] = (snapshot, time.monotonic())
         _save("connectors.json", all_)
@@ -141,6 +148,106 @@ def latest(username: str) -> tuple[Optional[dict], Optional[float]]:
     with _lock:
         got = _snaps.get(username)
     return (None, None) if not got else (got[0], (time.monotonic() - got[1]) * 1000.0)
+
+
+# ------------------------------------------------------------------------------------------------ the shared feed
+FEED_MAX_AGE_MS = core.QUOTE_MAX_AGE_MS            # TOTAL age: at the data laptop plus the time held here
+QUOTE_FIELDS = ("bid", "ask", "quote_age_ms", "quote_utc_ms")
+
+
+def _without_quotes(snapshot: dict) -> dict:
+    def strip(rows):
+        return [{k: v for k, v in r.items() if k not in QUOTE_FIELDS} for r in rows if isinstance(r, dict)]
+    return dict(snapshot, symbols=strip(snapshot["symbols"]), positions=strip(snapshot["positions"]))
+
+
+def feed_enabled() -> bool:
+    return (os.getenv("TAKION_SHARED_FEED_ENABLED") or "").strip().lower() == "true"
+
+
+def feed_user() -> Optional[str]:
+    return (os.getenv("TAKION_FEED_USER") or "").strip() or None
+
+
+def feed_account() -> Optional[str]:
+    return (os.getenv("TAKION_FEED_ACCOUNT") or "").strip() or None
+
+
+def feed_snapshot() -> tuple[Optional[dict], Optional[float], str]:
+    """(snapshot, held_ms, "") from the shared data account, or (None, None, why)."""
+    if not feed_enabled():
+        return None, None, "the shared data feed is switched off"
+    user, account = feed_user(), feed_account()
+    if not user or not account:
+        return None, None, "the shared data account is not configured"
+    snap, held = latest(user)
+    if snap is None:
+        return None, None, "nothing has been received from the shared data account"
+    if snap.get("account") != account:
+        return None, None, "the data connector is logged in to a different account"
+    state, why = core.feed_state(snap, held)
+    if state == "DOWN":
+        return None, None, why
+    return snap, held, ""
+
+
+def feed_row(symbol: str) -> tuple[dict, Optional[tuple]]:
+    """(the feed's row for a Takion symbol, (bid, ask, total_age_ms) when it is fresh else None)."""
+    snap, held, _why = feed_snapshot()
+    row = core.symbol_row(snap, symbol) or {}
+    q = core.fresh_quote(row, held)
+    if not q or q[2] + held > FEED_MAX_AGE_MS:
+        return row, None
+    return row, (q[0], q[1], int(q[2] + held))
+
+
+def is_data_account(username: str) -> bool:
+    """The shared data account supplies quotes only; neither its user nor its account may ever trade."""
+    account = (_load("connectors.json").get(username) or {}).get("account")
+    return username == feed_user() or (account is not None and account == feed_account())
+
+
+# ------------------------------------------------------------------------------------------------ live approvals
+FIRST_RUN_MAX_SHARES = 10
+
+
+def approvals() -> list[dict]:
+    return list(_load("approvals.json").get("approvals") or [])
+
+
+def add_approval(user: str, account: str, symbol: str, quantity, day: str, by: str) -> dict:
+    """The owner's written approval of a live run, recorded: account, symbol, quantity and date. First run only:
+    at most 10 shares, one symbol, one day, one entry."""
+    rec = _load("connectors.json").get(str(user or ""))
+    sym = str(symbol or "").strip().upper()
+    if not rec or not rec.get("account") or rec["account"] != account:
+        raise ValueError("that user is not paired with that account")
+    if is_data_account(user):
+        raise ValueError("the shared data account is for quotes only and cannot be approved to trade")
+    if not SYMBOL.fullmatch(sym) or sym not in symbol_map():
+        raise ValueError("the symbol must be mapped first")
+    qty = _whole(quantity, "quantity", FIRST_RUN_MAX_SHARES)
+    if qty is None:
+        raise ValueError("quantity is required")
+    try:
+        date.fromisoformat(str(day))
+    except ValueError:
+        raise ValueError("date must be YYYY-MM-DD")
+    row = {"user": user, "account": account, "symbol": sym, "quantity": qty, "date": str(day), "recorded_by": by,
+           "recorded_at": _now_iso()}
+    with _lock:
+        _save("approvals.json", {"approvals": [a for a in approvals() if a["user"] != user] + [row]})
+    return row
+
+
+def remove_approval(user: str) -> None:
+    with _lock:
+        _save("approvals.json", {"approvals": [a for a in approvals() if a["user"] != user]})
+
+
+def approval_for(user: str, day: str) -> Optional[dict]:
+    account = (_load("connectors.json").get(user) or {}).get("account")
+    return next((a for a in approvals() if a["user"] == user and a["account"] == account and a["date"] == day), None)
 
 
 def live_accounts() -> set:
@@ -190,7 +297,8 @@ def set_mapping(symbol: str, takion_symbol: str) -> dict:
 
 
 def follow_list(username: str) -> list[str]:
-    return sorted(set(symbol_map().values()))[:MAX_MAPPED]
+    """Only the data connector is asked to follow the mapped symbols; the others supply no quotes."""
+    return sorted(set(symbol_map().values()))[:MAX_MAPPED] if username == feed_user() else []
 
 
 # ------------------------------------------------------------------------------------------------ settings
