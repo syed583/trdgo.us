@@ -20,6 +20,7 @@ QUOTE_MAX_AGE_S = takion_core.QUOTE_MAX_AGE_MS / 1000.0          # the one live-
 SWEEP_BANNER = ("MT5 safety sweep does not follow early closes (backend/mt5_autotrade.py:61 and :1093, "
                 "backend/user_copy_service.py:878 and :886).")
 NOT_RECORDED = "not recorded"
+OUTSIDE = "opened outside Trade Go US"
 
 
 def quote_label(age_s: Optional[float]) -> str:
@@ -81,6 +82,18 @@ def closed_view(closed_rows: list, today) -> list:
     return sorted(out, key=lambda x: x["recorded_at"], reverse=True)
 
 
+def log_view(rows: list) -> list:
+    """The order log, newest first: what was sent or skipped, when, at what price, and why."""
+    out = []
+    for r in rows:
+        at = _when(r.get("at"))
+        out.append({"at": at.astimezone(ET).isoformat(timespec="seconds") if at else None, "event": r.get("event"),
+                    "symbol": r.get("symbol"), "side": r.get("side"), "shares": r.get("shares"), "price": r.get("price"),
+                    "ticket": _ticket(r.get("ticket")),
+                    "reason": plain_text.strip_vendor(str(r.get("reason") or "")) or NOT_RECORDED})
+    return out
+
+
 def mismatches(record: list, broker: list) -> list:
     """Every disagreement between our open rows and the broker's open positions, matched by ticket."""
     ours = {r["ticket"]: r for r in record if r["ticket"] is not None}
@@ -110,7 +123,7 @@ def mismatches(record: list, broker: list) -> list:
     return out
 
 
-def broker_view(positions: list, quotes: dict) -> list:
+def broker_view(positions: list, quotes: dict, ours: frozenset = frozenset()) -> list:
     out = []
     for p in positions:
         q = quotes.get(p.get("symbol")) or {}
@@ -119,6 +132,8 @@ def broker_view(positions: list, quotes: dict) -> list:
         out.append({"ticket": _ticket(p.get("ticket")), "symbol": p.get("symbol"),
                     "side": _side(p.get("type")) or p.get("type"), "lots": p.get("volume"),
                     "open_price": p.get("price_open"), "pnl": p.get("profit"),
+                    "stop": p.get("sl") or None, "target": p.get("tp") or None,
+                    "origin": "Trade Go US" if _ticket(p.get("ticket")) in ours else OUTSIDE,
                     "bid": q.get("bid") if got else None, "ask": q.get("ask") if got else None,
                     "quote_age_s": round(age, 1) if isinstance(age, (int, float)) else None,
                     "quote": quote_label(age) if got else "no quote"})
@@ -137,7 +152,8 @@ def assemble(open_rows: list, closed_rows: list, broker_read: dict, quotes: dict
         why = plain_text.strip_vendor(broker_read.get("detail") or broker_read.get("reason") or "no answer")
         return dict(report, broker_warning="MT5 could not be read: %s. No broker numbers are shown and nothing has "
                     "been compared." % why[:200], positions=None, mismatches=None)
-    return dict(report, broker_warning=None, positions=broker_view(broker_read["positions"], quotes),
+    ours = frozenset(r["ticket"] for r in record if r["ticket"] is not None)
+    return dict(report, broker_warning=None, positions=broker_view(broker_read["positions"], quotes, ours),
                 mismatches=mismatches(record, broker_read["positions"]))
 
 
@@ -193,4 +209,7 @@ def report(login: str = "") -> dict:
     except Exception as exc:  # noqa: BLE001 - a broker fault is a warning on the page, never a blank page
         read = {"ok": False, "reason": type(exc).__name__}
     out = assemble(store.open_tickets(username), _closed_rows(username), read, quotes, datetime.now(timezone.utc))
-    return dict(out, login=str(login).strip(), accounts=logins)
+    st = store.settings_of(username)
+    switches = {k: st.get(k) for k in ("auto_copy", "enabled", "admin_paused", "shares", "max_positions", "daily_loss_pct")}
+    return dict(out, login=str(login).strip(), accounts=logins, switches=switches,
+                log=log_view(store.orders_of(username, 100)))

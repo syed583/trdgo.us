@@ -31,15 +31,19 @@ export function AuditReportBody({ report, since = 0 }: { report: any; since?: nu
         <>
           <p>Account {report.login}, read {when(report.read_at)} New York.</p>
 
+          {report.switches && (
+            <p data-testid="au-switch">Auto-trade for this account: <b>{report.switches.auto_copy && report.switches.enabled && !report.switches.admin_paused ? 'ON' : 'OFF'}</b>
+              {report.switches.admin_paused ? ' (paused by an administrator)' : ''}. The user switches it on My Broker; the operator pauses on Copy Trading.</p>)}
+
           <h3>Open positions at MT5 now</h3>
           {!report.broker_ok ? <p className="bad" role="alert">{report.broker_warning}</p>
             : report.positions.length === 0 ? <p>MT5 reports no open position.</p> : (
               <div className="scroll"><table>
-                <thead><tr><th>Ticket</th><th>Symbol</th><th>Side</th><th>Lots</th><th>Open price</th><th>Bid</th><th>Ask</th><th>Quote</th><th>P&amp;L</th></tr></thead>
+                <thead><tr><th>Ticket</th><th>Symbol</th><th>Side</th><th>Lots</th><th>Open price</th><th>Bid</th><th>Ask</th><th>Quote</th><th>P&amp;L</th><th>Stop</th><th>Target</th><th>Score</th><th>Status</th></tr></thead>
                 <tbody>{report.positions.map((p: any) => (
                   <tr key={p.ticket} className={badTickets.has(p.ticket) ? 'bad' : ''}>
                     <td>{v(p.ticket)}</td><td>{p.symbol}</td><td>{p.side}</td><td>{v(p.lots)}</td><td>{v(p.open_price)}</td><td>{v(p.bid)}</td><td>{v(p.ask)}</td>
-                    <td className={label(p) === 'live' ? '' : 'bad'}>{label(p)}</td><td>{v(p.pnl)}</td>
+                    <td className={label(p) === 'live' ? '' : 'bad'}>{label(p)}</td><td>{v(p.pnl)}</td><td>{v(p.stop)}</td><td>{v(p.target)}</td><td>not recorded</td><td>{p.origin === 'Trade Go US' ? 'open' : `read only: ${v(p.origin)}`}</td>
                   </tr>))}</tbody>
               </table></div>)}
 
@@ -57,6 +61,16 @@ export function AuditReportBody({ report, since = 0 }: { report: any; since?: nu
                   <td>{v(r.ticket)}</td><td>{r.symbol}</td><td>{r.side}</td><td>{v(r.shares)}</td><td>{v(r.lots)}</td><td>{v(r.fill_price)}</td><td>{when(r.filled_at)}</td><td>{r.state}</td>
                 </tr>))}</tbody>
             </table></div>)}
+
+          {report.log && (
+            <>
+              <h3>Order log (latest 100)</h3>
+              <div className="scroll"><table>
+                <thead><tr><th>Time (New York)</th><th>Event</th><th>Symbol</th><th>Side</th><th>Shares</th><th>Price</th><th>Ticket</th><th>Reason</th></tr></thead>
+                <tbody>{report.log.map((r: any, i: number) => (
+                  <tr key={`${r.at}-${i}`}><td>{when(r.at)}</td><td>{r.event}</td><td>{v(r.symbol)}</td><td>{v(r.side)}</td><td>{v(r.shares)}</td><td>{v(r.price)}</td><td>{v(r.ticket)}</td><td className="wrap">{r.reason}</td></tr>))}</tbody>
+              </table></div>
+            </>)}
 
           <h3>Recorded closed today</h3>
           {report.closed_today.length === 0 ? <p>No close recorded today.</p> : (

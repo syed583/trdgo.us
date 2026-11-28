@@ -88,6 +88,8 @@ def fake(monkeypatch):
     monkeypatch.setattr(A, "accounts", lambda: [("user1", "100001")])
     monkeypatch.setattr(user_mt5_store, "open_tickets", lambda u: [row(1)])
     monkeypatch.setattr(A, "_closed_rows", lambda u: [])
+    monkeypatch.setattr(user_mt5_store, "settings_of", lambda u: {"auto_copy": False, "enabled": True, "admin_paused": False})
+    monkeypatch.setattr(user_mt5_store, "orders_of", lambda u, n=100: [])
     monkeypatch.setattr(user_mt5_service, "session_for", lambda u: ("tok", None))
     paths = []
 
