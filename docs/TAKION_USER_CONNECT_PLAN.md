@@ -591,3 +591,18 @@ needed first.
 Open decisions: stop/target basis; one position per stock; unfilled close near the bell; exits when a switch is off;
 position limit meaning; 15-minute lock and gap rule; daily loss limit; alert channel for users; P&L difference from
 paper; 3-second threshold.
+
+## 12. Shared feed build, 2026-11-28 (fakes only; no order; where earlier sections differ, section 12 wins)
+
+- Replaces "each user's own quotes" (section 11). Quotes come only from the data account: connector user
+  TAKION_FEED_USER logged in to TAKION_FEED_ACCOUNT while TAKION_SHARED_FEED_ENABLED=true. Shown to every signed-in
+  user with exchange, time and source. Fresh = quote age at the source plus time held on the server <= 3 s.
+- Every other connector's quotes are removed on arrival. Entries, stop/target tests, closes and live P&L use the feed.
+  The data account never trades and cannot be approved.
+- First live run: one recorded approval per user, at most 10 shares, one mapped symbol, one date, one entry.
+- MT5: My Broker gains the user's own live view and order log; the switch there is unchanged.
+- NOT built: the Takion order adapter, resting stop/target at the broker, the order module that reports "armed". So no
+  order can be sent. Account identity is still the masked id (last two characters).
+- Open: Takion's technical answers (audit questions 8-10); stop/target basis; one position per stock; close order near
+  the bell; closes when a switch is off; position limit; lock; gap rule; daily loss limit; alerts; P&L difference;
+  3-second threshold in regular hours.

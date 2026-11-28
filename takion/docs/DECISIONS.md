@@ -74,3 +74,16 @@ Details, differences from paper and open questions: docs/TAKION_USER_CONNECT_PLA
   the broker (support not verified), native order code. TAKION_ORDERS_ENABLED=false, TAKION_CONNECTOR_ENABLED=false.
 - Implemented reading of "trades go out only when both are on": exit orders are also blocked when a switch is off; a
   due exit then raises a red warning to close by hand. Owner to confirm.
+
+## 2026-11-28 - owner decision: shared data feed, per-user execution (Takion approval reported)
+- The owner states Takion confirmed IN WRITING that the subscriber may fetch bid/ask and exchange data, show it to
+  users and have trades executed at the real-time bid/ask, with Nasdaq and exchange fees already paid by Takion for
+  this use. **The written copy is held by the owner.** It has not been seen or checked by the assistant.
+- JSUH supplies quotes only. Each user trades only their own account. A user's account never supplies quotes to others.
+- This is the owner's decision. docs/TAKION_MODEL_AUDIT.md (same day) found that the public Takion and Nasdaq
+  subscriber terms forbid such sharing without a further written licence; the approval above is relied on as that
+  licence. Recommended: keep it with the agreement, check it names display to other users, automated use and the
+  exchanges concerned, before switching the feed on.
+- Gates for any order: TAKION_ORDERS_ENABLED, TAKION_LIVE_APPROVED + TAKION_LIVE_ACCOUNTS, a recorded approval
+  (user, account, symbol, quantity <= 10, date; one entry), the user's switch, the order module reporting armed,
+  and a broker adapter (not built). TAKION_SHARED_FEED_ENABLED, TAKION_CONNECTOR_ENABLED and orders stay off.
