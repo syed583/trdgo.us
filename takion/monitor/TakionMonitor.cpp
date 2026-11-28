@@ -19,7 +19,7 @@
 #include <cctype>
 
 static CWinApp app;
-static const size_t kMaxChosen = 3;
+static const size_t kMaxChosen = 25;
 static const size_t kMaxFollowed = 25;       // chosen symbols plus symbols with an open position
 static std::string directory;
 static UINT_PTR timer = 0;
@@ -65,7 +65,7 @@ static Followed* Follow(const std::string& symbol, bool chosen) {
     return f;
 }
 static std::vector<std::string> Chosen() {
-    char buffer[256] = {};
+    char buffer[512] = {};
     GetPrivateProfileStringA("monitor", "symbols", "", buffer, sizeof(buffer), (directory + "monitor.ini").c_str());
     std::vector<std::string> out; std::string item;
     for (const char* p = buffer; ; ++p) {
@@ -77,16 +77,27 @@ static std::vector<std::string> Chosen() {
     return out;
 }
 static const char* B(bool v) { return v ? "true" : "false"; }
+static unsigned long long UtcMs() {
+    FILETIME ft; GetSystemTimeAsFileTime(&ft);
+    return ((((unsigned long long)ft.dwHighDateTime) << 32 | ft.dwLowDateTime) - 116444736000000000ULL) / 10000ULL;
+}
+// Letters, digits and spaces only, so a name can never break the JSON.
+static std::string Plain(const char* text) {
+    std::string out;
+    for (const char* p = text; p && *p && out.size() < 24; ++p) if (isalnum((unsigned char)*p) || *p == ' ') out += *p;
+    return out;
+}
 static void WriteQuote(std::ostringstream& s, const Followed* f) {
     if (!f || !f->validTick) { s << "\"bid\":null,\"ask\":null,\"quote_age_ms\":null"; return; }
-    s << "\"bid\":" << Dollars(Price(f->bid)) << ",\"ask\":" << Dollars(Price(f->ask)) << ",\"quote_age_ms\":" << (GetTickCount64() - f->validTick);
+    const unsigned long long age = GetTickCount64() - f->validTick;
+    s << "\"bid\":" << Dollars(Price(f->bid)) << ",\"ask\":" << Dollars(Price(f->ask)) << ",\"quote_age_ms\":" << age
+      << ",\"quote_utc_ms\":" << (UtcMs() - age);
 }
 
 struct Held { std::string symbol; int shares; long double average; };
 
 static void WriteSnapshot() {
-    FILETIME ft; GetSystemTimeAsFileTime(&ft);
-    const unsigned long long utcMs = ((((unsigned long long)ft.dwHighDateTime) << 32 | ft.dwLowDateTime) - 116444736000000000ULL) / 10000ULL;
+    const unsigned long long utcMs = UtcMs();
     Account* account = TD_GetCurrentAccount();
     std::vector<Held> held; bool readable = false;
     if (account && account->LockInquiry()) {
@@ -125,6 +136,7 @@ static void WriteSnapshot() {
         any = true; if (!f->stock->isEntitledExtensionL1()) entitled = false;
         s << (first ? "" : ",") << "{\"symbol\":\"" << symbol << "\","; first = false;
         WriteQuote(s, f);
+        s << ",\"exchange\":\"" << Plain(f->stock->GetPrimaryExchangeName()) << "\"";
         s << ",\"round_lot\":" << f->stock->GetRoundLot() << ",\"round_lots_only\":" << B(f->stock->isRoundLotsOnly()) << "}";
     }
     s << "],\"positions\":[";

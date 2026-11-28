@@ -54,3 +54,23 @@ Details, differences from paper and open questions: docs/TAKION_USER_CONNECT_PLA
   24 Nov (JZZZ), none sent by our code, all cancelled.
 - TAKION_ORDERS_ENABLED gates only the web app. The bridge DLL's SendOrder (Bridge.cpp:213) is gated by its own
   armed setting (armed=NO) and demo checks, not by that variable.
+
+## 2026-11-28 - owner decisions: real account, scope, switches
+- **JSUH is a REAL account.** The 27 Nov 14:15 UTC quote probe ran in the JSUH real session. This replaces the 27 Nov
+  entry that said DEMO.
+- Owner reports: Takion gives no data and allows no trading on demo for this purpose, so real accounts are the only
+  target; Takion approved DLL and connector trading on client accounts in writing (not seen here).
+- Real-money trading only through an opt-in per-user switch AND the global switch, and only after the owner's written
+  approval of the first live run. Until then orders stay blocked. armed=NO until written approval.
+- No Takion password or token is stored; the user logs in inside Takion.
+- Evidence that must be resolved before any live order, recorded so it is not lost: on that JSUH run
+  TD_IsSimulation() returned true and Takion's log says `CustomRiskProfile SIMULATION JSUH`; DEMO logs also show
+  manual demo orders accepted on 24 Nov.
+
+## 2026-11-28 - built, and deliberately not built
+- Built: per-user connect page and connector (read data only), per-user quote board, symbol map, gates, entry and exit
+  rules, monitor, MT5 audit view additions.
+- NOT built: the adapter that sends anything to Takion (`takion_trading.BROKER` is None), resting stop/target orders at
+  the broker (support not verified), native order code. TAKION_ORDERS_ENABLED=false, TAKION_CONNECTOR_ENABLED=false.
+- Implemented reading of "trades go out only when both are on": exit orders are also blocked when a switch is off; a
+  due exit then raises a red warning to close by hand. Owner to confirm.

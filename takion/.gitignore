@@ -7,3 +7,4 @@ connector/local_secrets.json
 sdk/
 **/*.local.ini
 server_stub/local_certificate.pfx
+connector_py/connector_state/

@@ -25,7 +25,7 @@ def chosen(folder: Path) -> list[str]:
     ini = configparser.ConfigParser()
     ini.read(folder / "monitor.ini")
     raw = ini.get("monitor", "symbols", fallback="")
-    return [s.strip().upper() for s in raw.replace(" ", ",").split(",") if s.strip()][: core.MAX_SYMBOLS]
+    return [s.strip().upper() for s in raw.replace(" ", ",").split(",") if s.strip()][: 25]
 
 
 def load(path: Path, now_ms: float):
@@ -67,7 +67,7 @@ def main() -> int:
     folder = Path(a.folder)
     symbols = chosen(folder)
     try:
-        symbols, qty = core.clean_mapping(symbols, a.qty)
+        qty = core.clean_mapping(symbols[:core.MAX_SYMBOLS], a.qty)[1]
     except ValueError as e:
         print("mapping problem: %s (edit %s)" % (e, folder / "monitor.ini"))
         return 2

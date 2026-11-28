@@ -565,3 +565,29 @@ and the freshness measurement fit inside the log / live view line.
 5. Positions opened by hand: show only, never close? (Owner proposal: show only.)
 6. Gap rule. 7. Position limit. 8. 15-minute lock. 9. Daily loss limit. 10. Alert channel.
 11. (New) Freshness threshold: keep 3 s, or set it after a regular-hours measurement?
+
+## 11. Build of 2026-11-28 (fake Takion only; no order sent; where earlier sections differ, section 11 wins)
+
+JSUH is a real account (owner). Earlier statements that the probe run was on DEMO are withdrawn.
+
+| Part | State |
+|---|---|
+| 1 Connect page, pairing, admin status | built; connector off unless TAKION_CONNECTOR_ENABLED=true |
+| 2 Quotes with exchange and time on Strategy Trades | built as a panel of the user's OWN quotes; the paper book still prices from the public feed |
+| 3 Auto-trade rules | built against a broker interface; **no Takion adapter, nothing can be sent** |
+| 4 Monitor, outside positions read-only | built; current score not recorded (score at entry only) |
+| 5 MT5 | audit view gained stop, target, outside rows, switch state, order log; switches stay on My Broker / Copy Trading |
+| 6 Symbol map | built, owner edits, empty by default |
+
+Connector paths `/api/takion/connector/pair` and `/snapshot` skip the browser login only while the connector switch is
+on; they need a one-time code or the device key (stored as a hash; DPAPI on the laptop). Quotes are shown only to the
+user whose Takion produced them, which avoids showing one account's exchange data to others.
+
+Needed before the adapter: Takion's answers on resting stop/target orders and cancel-one-cancels-other, order and
+execution events through the SDK, close and cover behaviour, TD_IsSimulation() on JSUH; owner decisions below.
+Account identity is the masked id (last two characters): too weak to approve live trading on; a stronger identifier is
+needed first.
+
+Open decisions: stop/target basis; one position per stock; unfilled close near the bell; exits when a switch is off;
+position limit meaning; 15-minute lock and gap rule; daily loss limit; alert channel for users; P&L difference from
+paper; 3-second threshold.
