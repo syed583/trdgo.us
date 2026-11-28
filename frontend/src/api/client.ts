@@ -1048,6 +1048,14 @@ export const takion = {
   view: (s?: AbortSignal) => request<any>('/api/takion/admin', s),
   saveMapping: (body: { symbols: string; quantity: number; monitor: boolean }) =>
     send<any>('/api/takion/admin/mapping', 'POST', body),
+  me: (s?: AbortSignal) => request<any>('/api/takion/me', s),
+  pairCode: () => send<any>('/api/takion/me/pair-code', 'POST', {}),
+  disconnect: () => send<any>('/api/takion/me/disconnect', 'POST', {}),
+  settings: (body: { auto?: boolean; shares?: number | null; max_positions?: number | null }) =>
+    send<any>('/api/takion/me/settings', 'POST', body),
+  users: (s?: AbortSignal) => request<any>('/api/takion/admin/users', s),
+  mapSymbol: (symbol: string, takion_symbol: string) => send<any>('/api/takion/admin/map', 'POST', { symbol, takion_symbol }),
+  rules: (body: Record<string, string | null>) => send<any>('/api/takion/admin/rules', 'POST', body),
 };
 
 /** MT5 auto-trading (operator only). The password travels once, in the connect body, and is never read back. */

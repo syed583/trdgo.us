@@ -64,6 +64,8 @@ const CHATGPT_DETAIL = { base: '/chatgpt', title: 'Agent 6', detail: (s: string,
 const MyBrokerPage = lazy(() => import('./pages/MyBrokerPage'));
 const CopyTradingPage = lazy(() => import('./pages/CopyTradingPage'));
 const TakionMonitorPage = lazy(() => import('./pages/TakionMonitorPage'));
+const TakionConnectPage = lazy(() => import('./pages/TakionConnectPage'));
+const TakionBoardPanel = lazy(() => import('./pages/TakionBoardPanel'));
 const OptionScannerPage = lazy(() => import('./pages/OptionScannerPage'));
 const UnusualActivityPage = lazy(() => import('./pages/UnusualActivityPage'));
 const InstitutionalPage = lazy(() => import('./pages/InstitutionalPage'));
@@ -476,7 +478,8 @@ function Shell() {
           <Route path="/institutional-intel" element={<InstitutionalPage />} />
           {/* The redesigned blotter for an account the flag names; everyone else keeps the existing
               page, untouched. Same endpoint, same data, same A.26 agent mapping. */}
-          <Route path="/strategy-trades" element={newUi ? <NewStrategyTradesPage ctx={ctx} /> : <StrategyTradesPage />} />
+          <Route path="/strategy-trades" element={<><TakionBoardPanel />{newUi ? <NewStrategyTradesPage ctx={ctx} /> : <StrategyTradesPage />}</>} />
+          <Route path="/takion" element={<TakionConnectPage isAdmin={isAdmin} />} />
           <Route path="/mt5" element={operatorGate(<Mt5AccountView />)} />
           <Route path="/mt5/symbols" element={operatorGate(<Mt5SymbolsView />)} />
           <Route path="/mt5/audit" element={operatorGate(<Mt5AuditView />)} />

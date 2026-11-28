@@ -1,0 +1,378 @@
+"""Takion auto-trading rules: the gates, the entry, the exits, the monitor rows.
+
+NOTHING HERE CAN REACH TAKION. Orders go through ``BROKER``, an object with ``place_entry``, ``close`` and
+``move_stop``. In this build ``BROKER`` is None: no adapter that talks to Takion exists, so every signal ends as a
+logged refusal. Tests put a fake in its place to prove the rules. The exit rules are Strategy Trades' own functions
+(``demo_trade_service``), called and not changed.
+
+Every order needs ALL of: TAKION_ORDERS_ENABLED, the owner's live approval for that account, the user's own switch,
+and an adapter. That includes CLOSING orders (the owner's rule "trades go out only when both are on"): when a switch
+is off, an exit that falls due raises a red warning to close by hand instead.
+"""
+from __future__ import annotations
+
+import os
+import threading
+import time
+from datetime import date, datetime
+from types import SimpleNamespace
+from typing import Optional
+
+import demo_trade_service as dts
+import takion_connect as connect
+import takion_core as core
+import takion_service as svc
+
+ET = svc.ET
+BROKER = None                         # the adapter to Takion: NOT BUILT
+CLOSE_RETRY_S = 5.0
+OPEN_STATES = ("SENDING", "UNKNOWN", "OPEN", "CLOSING", "CLOSE_FAILED", "CLOSE_UNKNOWN")
+OUTSIDE = "opened outside Trade Go US"
+FILL_GRACE_S = 120.0                   # a fresh fill may not yet be in the position list
+_lock = threading.RLock()
+_alerted: set = set()
+
+
+def live_approved(account: Optional[str]) -> bool:
+    return (os.getenv("TAKION_LIVE_APPROVED") or "").strip().lower() == "true" and bool(account) \
+        and account in connect.live_accounts()
+
+
+def trades() -> list[dict]:
+    return list(connect._load("trades.json").get("trades") or [])               # noqa: SLF001
+
+
+def _put(trade: dict) -> None:
+    rows = [t for t in trades() if t["key"] != trade["key"]]
+    connect._save("trades.json", {"trades": rows + [trade]})                    # noqa: SLF001
+
+
+def _log(username: str, event: str, trade_or_symbol, detail: str, now: datetime, **extra) -> None:
+    sym = trade_or_symbol if isinstance(trade_or_symbol, str) else trade_or_symbol.get("symbol")
+    svc.append_log(dict({"at": now.astimezone(ET).isoformat(timespec="seconds"), "user": username, "signal": event,
+                         "symbol": sym, "decision": event, "detail": detail}, **extra))
+
+
+def _warn(trade: dict, text: str, now: datetime) -> None:
+    """Red warning on the trade (the user's page) and one alert per trade and text to the owner."""
+    trade["warning"] = text
+    key = (trade["key"], text)
+    if key in _alerted:
+        return
+    _alerted.add(key)
+    message = "TAKION %s %s (%s): %s" % (trade["user"], trade["symbol"], trade["status"], text)
+    svc._log.error(message)                                                     # noqa: SLF001
+    _log(trade["user"], "WARNING", trade, text, now)
+    try:
+        svc._notify(message)                                                    # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        svc._log.exception("takion warning webhook failed")                     # noqa: SLF001
+
+
+# ------------------------------------------------------------------------------------------------ gates
+def send_blockers(username: str) -> list[str]:
+    """Why NO order (entry or exit) may be sent for this user. Empty = allowed."""
+    out = []
+    if not core.orders_enabled():
+        out.append("the global order switch (TAKION_ORDERS_ENABLED) is off")
+    if not live_approved(connect.status(username)["account"]):
+        out.append("the owner has not approved live running for this account")
+    if not connect.settings(username)["auto"]:
+        out.append("auto-trade is off for this user")
+    if BROKER is None:
+        out.append("order sending to Takion is not built")
+    return out
+
+
+def entry_blockers(username: str) -> list[str]:
+    out = send_blockers(username)
+    rules, s = connect.owner_rules(), connect.settings(username)
+    missing = [k for k, v in rules.items() if not v]
+    if missing:
+        out.append("owner decisions not made: %s" % ", ".join(missing))
+    if not s["shares"] or not s["max_positions"]:
+        out.append("shares or position limit not set")
+    snap, held = connect.latest(username)
+    state, why = core.feed_state(snap, held)
+    if state != "LIVE":
+        out.append("Takion data is not live: %s" % why)
+    elif snap.get("positions_readable") is not True:
+        out.append("Takion positions cannot be read")
+    return out
+
+
+def _held(snapshot: Optional[dict], symbol: str) -> int:
+    return sum(p["shares"] for p in core._rows(snapshot, "positions")           # noqa: SLF001
+               if p.get("symbol") == symbol and isinstance(p.get("shares"), int))
+
+
+# ------------------------------------------------------------------------------------------------ entry
+def levels(side: str, price: float, event: dict, basis: str) -> Optional[tuple[float, float]]:
+    """(stop, target) for the user's order from the paper signal's levels, or None when they cannot be used."""
+    entry, stop, target = event.get("entry"), event.get("stop"), event.get("target")
+    if not all(isinstance(v, (int, float)) and v > 0 for v in (entry, stop, target)):
+        return None
+    sign = 1 if side == "LONG" else -1
+    if basis == "distance":
+        stop, target = price - sign * abs(entry - stop), price + sign * abs(target - entry)
+    if not (stop > 0 and (stop - price) * sign < 0 < (target - price) * sign):
+        return None
+    return round(stop, 4), round(target, 4)
+
+
+def enter(username: str, event: dict, now: datetime) -> str:
+    """Try one ENTRY signal for one user. Returns the outcome word; everything is logged."""
+    symbol = str(event.get("symbol") or "").upper()
+    side = "LONG" if str(event.get("side")).upper() == "LONG" else "SHORT"
+    key = "%s|%s|%s" % (username, event.get("strategy"), event.get("trade_id"))
+
+    def skip(why: str) -> str:
+        _log(username, "SKIPPED", symbol, why, now, side=side, trade_id=event.get("trade_id"),
+             strategy=event.get("strategy"))
+        return "SKIPPED"
+
+    with _lock:
+        if any(t["key"] == key for t in trades()):
+            return "DUPLICATE"
+        why = entry_blockers(username)
+        if why:
+            return skip("; ".join(why))
+        takion_symbol = connect.symbol_map().get(symbol)
+        if not takion_symbol:
+            return skip("%s has no Takion mapping" % symbol)
+        snap, held_ms = connect.latest(username)
+        row = core.symbol_row(snap, takion_symbol)
+        quote = core.fresh_quote(row, held_ms)
+        if not quote:
+            return skip("quote is stale (older than %d s) or missing" % (core.QUOTE_MAX_AGE_MS // 1000))
+        mine = [t for t in trades() if t["user"] == username and t["status"] in OPEN_STATES]
+        if any(t["takion_symbol"] == takion_symbol for t in mine):
+            return skip("an order or position of ours is already open or unresolved in this symbol")
+        if _held(snap, takion_symbol) != 0:
+            return skip("Takion already holds this symbol (opened outside this trade)")
+        exposed = {p.get("symbol") for p in core._rows(snap, "positions") if p.get("shares")}   # noqa: SLF001
+        exposed |= {t["takion_symbol"] for t in mine}
+        s = connect.settings(username)
+        if len(exposed) >= s["max_positions"]:
+            return skip("position limit reached (%d of %d)" % (len(exposed), s["max_positions"]))
+        fit, message = core.check_quantity(s["shares"], core.size_limits(snap, row))
+        if fit == "NO":
+            return skip(message)
+        bid, ask, _age = quote
+        price = ask if side == "LONG" else bid
+        lv = levels(side, price, event, connect.owner_rules()["level_basis"])
+        if not lv:
+            return skip("stop or target is missing or on the wrong side of the entry price")
+        trade = {"key": key, "user": username, "trade_id": event.get("trade_id"), "strategy": event.get("strategy"),
+                 "symbol": symbol, "takion_symbol": takion_symbol, "side": side, "shares": s["shares"],
+                 "session": now.astimezone(ET).date().isoformat(), "entry_bid": bid, "entry_ask": ask,
+                 "limit_price": price, "entry_price": None, "stop": lv[0], "target": lv[1],
+                 "score_at_entry": event.get("score"), "status": "SENDING", "warning": None, "close_reason": None,
+                 "close_try": 0.0}
+        _put(trade)                                      # durable BEFORE the broker is asked: never sent twice
+        _log(username, "ORDER_SENT", trade, "%s %d at %.2f, stop %.2f, target %.2f" % (
+            side, trade["shares"], price, lv[0], lv[1]), now, bid=bid, ask=ask, trade_id=trade["trade_id"])
+        try:
+            res = BROKER.place_entry(username, dict(trade))
+        except Exception as exc:  # noqa: BLE001 - no answer is UNKNOWN, never "not sent"
+            res = {"status": "UNKNOWN", "detail": type(exc).__name__}
+        return _entry_result(trade, res, now)
+
+
+def _entry_result(trade: dict, res: dict, now: datetime) -> str:
+    status = res.get("status")
+    filled = res.get("filled") or 0
+    if status in ("FILLED", "PARTIAL") and filled > 0 and res.get("price"):
+        trade.update(status="OPEN", shares=filled, entry_price=res["price"], opened_epoch=time.time())
+        if connect.owner_rules()["level_basis"] == "distance":      # the same distance from the REAL fill
+            shift = res["price"] - trade["limit_price"]
+            trade.update(stop=round(trade["stop"] + shift, 4), target=round(trade["target"] + shift, 4))
+        _log(trade["user"], status, trade, "filled %d at %.4f" % (filled, res["price"]), now)
+        if res.get("protected") is not True:
+            _warn(trade, "the broker did not confirm a resting stop and target: only this software watches them", now)
+    elif status == "REJECTED":
+        trade["status"] = "REJECTED"
+        _log(trade["user"], "REJECTED", trade, str(res.get("detail") or "refused"), now)
+    else:
+        trade["status"] = "UNKNOWN"
+        _warn(trade, "entry result unknown: check Takion. It will not be sent again", now)
+    _put(trade)
+    return trade["status"]
+
+
+# ------------------------------------------------------------------------------------------------ exits
+def close(trade: dict, reason: str, now: datetime) -> str:
+    """Send (or retry) one closing order for our own shares only."""
+    if trade["status"] not in ("OPEN", "CLOSE_FAILED"):
+        return trade["status"]
+    trade["close_reason"] = reason
+    why = send_blockers(trade["user"])
+    snap, held_ms = connect.latest(trade["user"])
+    if core.feed_state(snap, held_ms)[0] != "LIVE" or snap.get("positions_readable") is not True:
+        why.append("Takion cannot be read")
+    quote = core.fresh_quote(core.symbol_row(snap, trade["takion_symbol"]), held_ms)
+    if not quote:
+        why.append("no fresh quote")
+    sign = 1 if trade["side"] == "LONG" else -1
+    held = _held(snap, trade["takion_symbol"])
+    if not why and held * sign <= 0:
+        why.append("Takion holds no %s position in this symbol" % trade["side"])
+    if why:
+        trade["status"] = "CLOSE_FAILED"
+        _warn(trade, "%s due but the close cannot be sent (%s). CLOSE MANUALLY IN TAKION" % (reason, "; ".join(why)), now)
+        _put(trade)
+        return trade["status"]
+    if time.time() - trade.get("close_try", 0.0) < CLOSE_RETRY_S:
+        return trade["status"]
+    quantity = min(trade["shares"], abs(held))
+    price = quote[0] if sign > 0 else quote[1]
+    trade.update(status="CLOSING", close_try=time.time())
+    _put(trade)
+    _log(trade["user"], "CLOSE_SENT", trade, "%s: %d at %.2f" % (reason, quantity, price), now,
+         bid=quote[0], ask=quote[1], reason_code=reason)
+    try:
+        res = BROKER.close(trade["user"], dict(trade, close_quantity=quantity, close_price=price,
+                                               close_order=connect.owner_rules()["close_order"]))
+    except Exception as exc:  # noqa: BLE001
+        res = {"status": "UNKNOWN", "detail": type(exc).__name__}
+    if res.get("status") == "FILLED" and res.get("price") and res.get("filled", 0) >= quantity:
+        profit, pct = core.pnl(sign * quantity, trade["entry_price"], res["price"], res["price"])
+        trade.update(status="CLOSED", exit_price=res["price"], profit=profit, profit_pct=pct, warning=None)
+        _log(trade["user"], "CLOSED", trade, "%s at %.4f, P&L %.2f" % (reason, res["price"], profit), now,
+             reason_code=reason)
+    elif res.get("status") in ("REJECTED", "PARTIAL"):
+        if res.get("status") == "PARTIAL":
+            trade["shares"] = max(0, trade["shares"] - int(res.get("filled") or 0))
+        trade["status"] = "CLOSE_FAILED"
+        _warn(trade, "%s close not completed (%s). CLOSE MANUALLY IN TAKION" % (reason, res.get("detail") or res["status"]), now)
+    else:
+        trade["status"] = "CLOSE_UNKNOWN"
+        _warn(trade, "%s close result unknown: CHECK TAKION. It will not be sent again" % reason, now)
+    _put(trade)
+    return trade["status"]
+
+
+def evaluate(username: str, now: datetime) -> None:
+    """Run on each snapshot and each watch tick: broker-side closes, breakeven, stop, target, market close."""
+    with _lock:
+        for trade in [t for t in trades() if t["user"] == username
+                      and t["status"] in ("OPEN", "CLOSE_FAILED", "CLOSE_UNKNOWN")]:
+            snap, held_ms = connect.latest(username)
+            readable = core.feed_state(snap, held_ms)[0] == "LIVE" and snap.get("positions_readable") is True
+            sign = 1 if trade["side"] == "LONG" else -1
+            if readable and _held(snap, trade["takion_symbol"]) * sign <= 0 \
+                    and time.time() - trade.get("opened_epoch", 0.0) >= FILL_GRACE_S:
+                trade.update(status="CLOSED_AT_BROKER", warning=None,
+                             close_reason=trade.get("close_reason") or "closed at Takion (price not recorded)")
+                _put(trade)
+                _log(username, "CLOSED_AT_BROKER", trade, "Takion no longer holds this position", now)
+                continue
+            if trade["status"] == "CLOSE_UNKNOWN":
+                continue                                  # never sent twice; it waits for Takion or for the user
+            day = date.fromisoformat(trade["session"])
+            local = now.astimezone(ET)
+            cut = dts.eod_cutoff(day)
+            due = day < local.date() or (cut is not None and local >= cut)
+            quote = core.fresh_quote(core.symbol_row(snap, trade["takion_symbol"]), held_ms) if readable else None
+            reason = None
+            if quote:
+                mark = quote[0] if sign > 0 else quote[1]
+                moved = dts.breakeven_stop(trade["side"], trade["entry_price"], trade["stop"], trade["target"], mark)
+                if moved is not None:
+                    done = BROKER is not None and not send_blockers(username) \
+                        and BROKER.move_stop(username, dict(trade), moved) is True
+                    trade["stop"] = moved
+                    _log(username, "BREAKEVEN", trade, "stop moved to %.4f%s" % (
+                        moved, "" if done else " (software only: the broker order was not moved)"), now)
+                    _put(trade)
+                reason = dts._exit_reason(SimpleNamespace(side=trade["side"], stop=trade["stop"],        # noqa: SLF001
+                                          target=trade["target"], score_at_entry=None), mark, None, due)
+            elif due:
+                reason = "EOD_CLOSE"
+            elif dts._is_rth(local):                                            # noqa: SLF001
+                _warn(trade, "no fresh quote: stop and target cannot be checked", now)
+                _put(trade)
+            if trade["status"] == "CLOSE_FAILED":
+                reason = reason or trade.get("close_reason")
+            if reason:
+                close(trade, reason, now)
+
+
+def on_paper_event(event: dict, now: Optional[datetime] = None) -> None:
+    """Listener on the paper tracker. Entries for users with auto-trade on; score and market-close exits for our
+    trades. Stop and target come from each user's own quotes, not from the paper book. Never raises."""
+    now = now or datetime.now(ET)
+    try:
+        if event.get("type") == "ENTRY":
+            for user in connect.paired_users():
+                if connect.settings(user)["auto"]:
+                    enter(user, event, now)
+        elif event.get("type") == "EXIT" and event.get("reason") in ("SCORE_EXIT", "EOD_CLOSE"):
+            with _lock:
+                for t in trades():
+                    if t.get("trade_id") == event.get("trade_id") and t.get("strategy") == event.get("strategy") \
+                            and t["status"] in ("OPEN", "CLOSE_FAILED"):
+                        close(t, event["reason"], now)
+    except Exception:  # noqa: BLE001 - the tracker must never be disturbed
+        svc._log.exception("takion trading listener failed for %s", event.get("symbol"))        # noqa: SLF001
+
+
+def watch_tick(now: Optional[datetime] = None) -> None:
+    for user in connect.paired_users():
+        evaluate(user, now or datetime.now(ET))
+
+
+# ------------------------------------------------------------------------------------------------ views
+def board(username: str) -> list[dict]:
+    """The user's own Takion quote for every mapped Strategy Trades symbol."""
+    snap, held_ms = connect.latest(username)
+    out = []
+    for symbol, takion_symbol in sorted(connect.symbol_map().items()):
+        row = core.symbol_row(snap, takion_symbol) or {}
+        q = core.fresh_quote(row, held_ms)
+        out.append({"symbol": symbol, "takion_symbol": takion_symbol, "exchange": row.get("exchange") or "not reported",
+                    "bid": q[0] if q else None, "ask": q[1] if q else None, "quote_age_ms": q[2] if q else None,
+                    "quote_utc_ms": row.get("quote_utc_ms") if q else None, "state": "live" if q else "stale"})
+    return out
+
+
+def monitor(username: str) -> list[dict]:
+    """Every Takion position, ours with their levels and status, others read-only; plus ours that need attention."""
+    snap, held_ms = connect.latest(username)
+    mine = [t for t in trades() if t["user"] == username and t["status"] in OPEN_STATES]
+    by_symbol = {t["takion_symbol"]: t for t in mine}
+    out, seen = [], set()
+
+    def ours(t: dict, row: dict) -> dict:
+        return dict(row, origin="Trade Go US", entry_bid=t["entry_bid"], entry_ask=t["entry_ask"], stop=t["stop"],
+                    target=t["target"], score=t.get("score_at_entry"), status=t["status"], warning=t.get("warning"),
+                    close_reason=t.get("close_reason"), our_shares=t["shares"])
+
+    for p in core.positions_view(snap, held_ms):
+        seen.add(p["symbol"])
+        t = by_symbol.get(p["symbol"])
+        same = t and (t["side"] == p["side"])
+        if same:
+            row = ours(t, p)
+            if p["shares"] > t["shares"]:
+                row["warning"] = row["warning"] or "Takion holds more shares than this software opened; it closes only its own"
+        else:
+            row = dict(p, origin=OUTSIDE, entry_bid=None, entry_ask=None, stop=None, target=None, score=None,
+                       status="OPEN (read only)", warning=None, close_reason=None, our_shares=None)
+        out.append(row)
+    for t in mine:
+        if t["takion_symbol"] not in seen:
+            out.append(ours(t, {"symbol": t["takion_symbol"], "side": t["side"], "shares": None, "avg_price": t["entry_price"],
+                                "bid": None, "ask": None, "quote_age_ms": None, "profit": None, "profit_pct": None,
+                                "note": core.CLOSE_MANUALLY}))
+    return out
+
+
+def my_view(username: str) -> dict:
+    snap, _held_ms = connect.latest(username)
+    return {"status": "OK", "connector_enabled": connect.connector_enabled(), "connection": connect.status(username),
+            "settings": connect.settings(username), "blockers": entry_blockers(username),
+            "quote_max_age_s": core.QUOTE_MAX_AGE_MS / 1000, "board": board(username),
+            "positions": monitor(username),
+            "positions_readable": bool(snap) and connect.status(username)["connected"] and snap.get("positions_readable") is True,
+            "log": svc.read_log(username)}

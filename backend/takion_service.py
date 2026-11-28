@@ -20,7 +20,7 @@ import takion_core as core
 ET = ZoneInfo("America/New_York")
 STATE_DIR = Path(__file__).resolve().parent / "takion_state"
 LOG_LIMIT = 500
-ALERT_POLL_S = 30.0
+WATCH_POLL_S = 5.0
 
 _lock = threading.RLock()
 _snapshot: dict = {"data": None, "received": None, "by": None}
@@ -104,6 +104,11 @@ def read_log(user: Optional[str] = None, limit: int = 100) -> list[dict]:
 def on_paper_event(ev: dict) -> None:
     """Listener on the paper tracker's ENTRY / EXIT events. Writes a DRY RUN row; sends nothing. Never raises."""
     try:
+        import takion_trading                       # per-user rules; refuses every order while no adapter exists
+        takion_trading.on_paper_event(ev)
+    except Exception:  # noqa: BLE001
+        _log.exception("takion trading hook failed")
+    try:
         m = mapping()
         if not m["monitor"] or not m["owner"] or not m["symbols"]:
             return
@@ -171,7 +176,12 @@ def _loop() -> None:
             alert_tick()
         except Exception:  # noqa: BLE001
             _log.exception("takion alert check failed")
-        time.sleep(ALERT_POLL_S)
+        try:
+            import takion_trading
+            takion_trading.watch_tick()
+        except Exception:  # noqa: BLE001
+            _log.exception("takion position watch failed")
+        time.sleep(WATCH_POLL_S)
 
 
 def start_watch() -> None:
