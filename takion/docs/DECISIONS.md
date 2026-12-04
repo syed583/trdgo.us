@@ -132,3 +132,19 @@ Approved rules (unchanged), with what the current local code does:
 The rows marked NO or partly are gaps to build later. No strategy code was changed on 2026-11-28 for them.
 
 This updates the "not confirmed in writing" and "open" rows of plan section 13 as to vendor support only.
+
+## 2026-12-04 - extension access is per login, not per DLL (third-party analysis; partly verified)
+- Source: an explanation the owner pasted on 2026-12-04 (author not named; it describes a different login, JTAS, and
+  a different DLL, TakionAutoTrader.dll). Its JTAS log lines were NOT seen here.
+- Verified in OUR SDK headers: `DisableExtensions = 0x02` (TakionDataApi.h:12560), `isExtensionsEnabled()`
+  (TakionGui.h:58105), `validExtensionCode = 1` (TakionDataApi.h:21805), and the 12-feed MdEntitlements bit list
+  (TakionDataApi.h:12238-12255).
+- Verified in OUR logs (27 Nov): `LOGGED to MarketData JZZZ ... 192 0 0 2` and `... JSUH ... 73727 0 0 10`. The field
+  layout differs from the JTAS lines in the paste, so we do not decode the last two fields until Takion confirms.
+  No `ENV=Production` line exists in our JZZZ or JSUH logs of 27 Nov; both show a built-in "Simulation" clearing firm
+  line at start-up. So "JSUH is live" still rests on Takion's statement, not on our logs.
+- Consequence: the registration/hash request is withdrawn from the email. Asked instead: enable extensions and set
+  the extension market-data mask for JZZZ and JSUH, widen JZZZ's user mask (192), explain TD_IsSimulation()=true on
+  JSUH and what bit 0x10000 in 73727 is, and the order-capability items. Whether rebuilds need approval is kept as
+  a one-line question, because the claim that no per-DLL check exists is the author's and unconfirmed by Takion.
+- Nothing loaded, built, ordered or changed in code.

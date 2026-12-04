@@ -703,3 +703,7 @@ The rows marked NO or partly are gaps to build later. No strategy code was chang
 | 10 | End-to-end strategy run | simulation | entries, all exits and the 15-minute-before-close exit match the approved rules |
 
 Any step on the real account is outside this list and needs a new written approval.
+
+### 14.4 Update 2026-12-04: access is granted per login (see DECISIONS.md, same date)
+Blocker 1 and 9 above are replaced: the request to Takion is to enable extensions and set extension market-data
+entitlements per login (JZZZ, JSUH), not to whitelist a hash. Takion's reply is still needed to confirm this.
