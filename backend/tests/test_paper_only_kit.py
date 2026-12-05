@@ -165,7 +165,7 @@ def test_the_kit_calendar_equals_the_backend_calendar():
     ("2026-11-27T12:59:00", True),
     ("2026-12-04T15:30:00", True),      # an ordinary Friday afternoon
     ("2026-12-04T16:10:00", False),
-    ("2028-03-01T11:00:00", True),      # outside the calendar: refused, never assumed closed
+    ("2030-03-01T11:00:00", True),      # outside the calendar: refused, never assumed closed
 ])
 def test_market_hours_know_holidays_and_early_closes(et, blocked):
     import datetime as dt

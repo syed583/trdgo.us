@@ -46,14 +46,19 @@ COLLECTOR_MINUTES = (5, 35)
 LIVE_TRIGGERS = ((5, 45), (11, 45), (14, 35), (23, 45))
 TRIGGER_MARGIN_MIN = 10
 SERVICE = "USStockReader"
-# NYSE calendar, 2026 and 2027 only (same dates as backend/market_calendar.py, pinned by a test). A weekday holiday is a
+# NYSE calendar, 2026 to 2029 only (same dates as backend/market_calendar.py, pinned by a test). A weekday holiday is a
 # closed market; an early-close day closes at 13:00. A date outside these years is refused (fail closed).
-CALENDAR_YEARS = (2026, 2027)
+CALENDAR_YEARS = (2026, 2027, 2028, 2029)
 NYSE_HOLIDAYS = {"2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25", "2026-06-19", "2026-07-03",
                  "2026-09-07", "2026-11-26", "2026-12-25",
                  "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31", "2027-06-18", "2027-07-05",
-                 "2027-09-06", "2027-11-25", "2027-12-24"}
-NYSE_EARLY_CLOSES = {"2026-11-27", "2026-12-24", "2027-11-26"}
+                 "2027-09-06", "2027-11-25", "2027-12-24",
+                 "2028-01-17", "2028-02-21", "2028-04-14", "2028-05-29", "2028-06-19", "2028-07-04", "2028-09-04",
+                 "2028-11-23", "2028-12-25",
+                 "2029-01-01", "2029-01-15", "2029-02-19", "2029-03-30", "2029-05-28", "2029-06-19", "2029-07-04",
+                 "2029-09-03", "2029-11-22", "2029-12-25"}
+NYSE_EARLY_CLOSES = {"2026-11-27", "2026-12-24", "2027-11-26", "2028-07-03", "2028-11-24", "2029-07-03", "2029-11-23",
+                     "2029-12-24"}
 
 
 APPROVAL_TEMPLATE = ("I approve installing commit 5278ef0 on the VPS on <YYYY-MM-DD>, with exactly these files: "
@@ -221,7 +226,8 @@ def postcheck(a) -> bool:
             res.append(_line(r1 == (None, "PAPER_ONLY"), "user copy refuses HPE", str(r1)))
             res.append(_line(r2.get("reason") == "PAPER_ONLY", "user mapping refuses HPE", r2.get("reason", "")))
     except Exception as e:  # noqa: BLE001
-        res.append(_line(False, "import check", "%s: %s" % (type(e).__name__, e)))
+        hint = " (no database setting here: run this on the VPS, or use --skip-import)" if "URL" in str(e) else ""
+        res.append(_line(False, "import check", "%s: %s%s" % (type(e).__name__, e, hint)))
     tick_dir = Path(a.app_root) / "score_ticks"
     files = sorted(tick_dir.glob("*.jsonl")) if tick_dir.is_dir() else []
     if files:

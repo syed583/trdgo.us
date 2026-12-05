@@ -21,8 +21,8 @@ hand-edited or differently built VPS file must be looked at first, not overwritt
 
 Baseline of the four paper-book files (docs/LIVE_BASELINE_2026-12-05.md; this install does not change them; PreCheck and
 PostCheck re-check them): demo_trade_service b58cee7f..., tab_settings 82beb391..., paper_fills efd29201...,
-models_demo_trades a4f60f2d... (full values in the kit). Note: docs/FORWARD_TRIAL_80_PLAN_2026-12-05.md line 34 has a
-typo in the paper_fills hash (`...0696f57209...`); the baseline doc and the repository file have `...0696957209...`.
+models_demo_trades a4f60f2d... (full values in the kit). The paper_fills typo in docs/FORWARD_TRIAL_80_PLAN_2026-12-05.md
+line 34 was fixed in commit 72f4f401; every hash there now equals the baseline doc.
 
 ## 2. Backup plan (nothing copied yet)
 
@@ -59,7 +59,7 @@ PRECHECK: ALL PASS
 ```
 Any FAIL line ends with `PRECHECK: STOP - do not install` and exit code 3. FAIL causes: a hash that is neither the
 baseline nor the installed one (`UNKNOWN VERSION`), a `*.lock` file (named, never deleted), VPS minute 5 to 35, within
-10 minutes of 05:45, 11:45, 14:35 or 23:45, New York market hours (a trading day, 09:25 to 5 minutes after the close: 16:05, or 13:05 on an early-close day; NYSE holidays count as closed; the table covers 2026 and 2027 only and a date outside it is refused), or New York time unknown.
+10 minutes of 05:45, 11:45, 14:35 or 23:45, New York market hours (a trading day, 09:25 to 5 minutes after the close: 16:05, or 13:05 on an early-close day; NYSE holidays count as closed; the table covers 2026 to 2029 only and a date outside it is refused), or New York time unknown.
 The five install-slot checks use the VPS clock (Dubai minus 3 hours, New York plus 6).
 
 Approval sentence (template, printed by `... template`), to be filled in by the owner:
