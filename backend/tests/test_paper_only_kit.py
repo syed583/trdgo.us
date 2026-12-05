@@ -102,6 +102,21 @@ def test_install_postcheck_and_rollback_round_trip(vps, capsys):
     assert "NOT RESTARTED" in capsys.readouterr().out
 
 
+def test_rollback_refuses_a_wrong_or_incomplete_backup_and_changes_nothing(vps, tmp_path):
+    k, root = vps
+    ok = k.APPROVAL_TEMPLATE.replace("<YYYY-MM-DD>", "2026-12-05").replace("<NO|YES>", "NO")
+    assert k.main(["install", *_args(root), *OK, "--approval", ok]) == 0
+    state = {n: k.sha(root / "backend" / n) for n in k.FILES}
+    assert k.main(["rollback", *_args(root), "--backup", str(tmp_path / "no_such_folder")]) == 3
+    bk = next(root.glob("_backup_x1_*"))
+    (bk / "backend" / "user_symbol_map.py").unlink()                       # incomplete backup
+    assert k.main(["rollback", *_args(root), "--backup", str(bk)]) == 3
+    (bk / "backend" / "user_symbol_map.py").write_text("# not the baseline", encoding="utf-8")   # wrong content
+    assert k.main(["rollback", *_args(root), "--backup", str(bk)]) == 3
+    assert {n: k.sha(root / "backend" / n) for n in k.FILES} == state, "paper_only.py and the five files untouched"
+    assert (root / "backend" / "paper_only.py").exists()
+
+
 def test_the_kit_payload_is_exactly_the_committed_files():
     k = _kit()
     for n, (post, pre) in k.FILES.items():

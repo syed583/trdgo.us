@@ -30,7 +30,7 @@ Folder: `C:\apps\us-stock-reader\_backup_x1_<YYYYMMDD_HHMMSS>` (VPS clock), made
 It copies the 5 existing files above into `<folder>\backend\` and writes `HASHES_BEFORE.txt`. `paper_only.py` has no
 backup because it does not exist before. The four paper-book files are not modified, so they are not backed up; their
 rollback source, if ever needed, is `_backup_w1_20261127_045753\backend\` (verified to match the baseline hashes).
-Rollback: `rollback --backup <folder>` restores the 5 files, removes only `paper_only.py`, checks every hash, refuses
+Rollback: `rollback --backup <folder>` first refuses (changing nothing) unless the folder holds all 5 files and HASHES_BEFORE.txt and each file equals the baseline hash; then restores the 5 files, removes only `paper_only.py`, checks every hash, refuses
 while a lock exists, and does not restart anything.
 
 ## 3. Commands and expected output (run from `C:\apps\us-stock-reader`, with `backend\.venv\Scripts\python.exe`)
@@ -107,6 +107,6 @@ Run against a fake app folder built from the parent commit's files plus the four
 slot: ALL PASS (output above, 14 lines). In the collector slot, near a trigger, in market hours, with a lock, with a
 hand-edited file and with a changed paper-book file: STOP, nothing written, the lock untouched. Install with a wrong or
 partial sentence, or with "Universe change included: YES": refused, nothing written. Approved install on the fake folder:
-backup written, 6 of 6 hashes match; rollback restores all six. These are the 9 tests in
+backup written, 6 of 6 hashes match; rollback restores all six. These are the 10 tests in
 `backend/tests/test_paper_only_kit.py`. Against the local repository copy (which already holds the new files) PreCheck
 reads `ALREADY INSTALLED` for the six files and runs without errors.

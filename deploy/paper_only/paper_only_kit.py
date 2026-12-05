@@ -154,12 +154,19 @@ def rollback(a) -> int:
     locks = find_locks(root)
     if locks:
         print("REFUSED: lock present (never deleted):", locks); return 3
+    # a backup is valid only if it holds every file that existed before AND its hash list, and each file is the baseline
+    need = [n for n, (post, pre) in FILES.items() if pre]
+    missing = [n for n in need if not (bdir / "backend" / n).is_file()]
+    if not (bdir / "HASHES_BEFORE.txt").is_file() or missing:
+        print("REFUSED: %s is not a complete backup (missing %s). Nothing was changed." % (bdir, missing or "HASHES_BEFORE.txt")); return 3
+    wrong = [n for n in need if sha(bdir / "backend" / n) != FILES[n][1]]
+    if wrong:
+        print("REFUSED: backup files differ from the baseline hashes: %s. Nothing was changed." % wrong); return 3
+    for n in need:
+        shutil.copy2(bdir / "backend" / n, be / n)
     for n, (post, pre) in FILES.items():
-        src = bdir / "backend" / n
-        if src.is_file():
-            shutil.copy2(src, be / n)
-        elif pre is None and (be / n).is_file():
-            (be / n).unlink()                     # the one file this kit created
+        if pre is None and (be / n).is_file():
+            (be / n).unlink()                     # the one file this kit created, removed only after the restores
     bad = [n for n, (post, pre) in FILES.items() if (sha(be / n) if pre else ("MISSING" if not (be / n).exists() else "x")) != (pre or "MISSING")]
     print("rollback:", "OK all six match the baseline" if not bad else "MISMATCH %s" % bad)
     print("NOT RESTARTED. Restart the service yourself to load the old code.")
