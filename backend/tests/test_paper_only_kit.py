@@ -97,7 +97,7 @@ def test_install_postcheck_and_rollback_round_trip(vps, capsys):
     backups = list(root.glob("_backup_x1_*"))
     assert len(backups) == 1 and (backups[0] / "HASHES_BEFORE.txt").is_file()
     assert k.main(["postcheck", *_args(root), "--skip-import", "--skip-service"]) == 0
-    assert k.main(["rollback", *_args(root), "--backup", str(backups[0])]) == 0
+    assert k.main(["rollback", *_args(root), *OK, "--backup", str(backups[0])]) == 0
     assert all(k.sha(root / "backend" / n) == (pre or "MISSING") for n, (post, pre) in k.FILES.items())
     assert "NOT RESTARTED" in capsys.readouterr().out
 
@@ -107,14 +107,38 @@ def test_rollback_refuses_a_wrong_or_incomplete_backup_and_changes_nothing(vps, 
     ok = k.APPROVAL_TEMPLATE.replace("<YYYY-MM-DD>", "2026-12-05").replace("<NO|YES>", "NO")
     assert k.main(["install", *_args(root), *OK, "--approval", ok]) == 0
     state = {n: k.sha(root / "backend" / n) for n in k.FILES}
-    assert k.main(["rollback", *_args(root), "--backup", str(tmp_path / "no_such_folder")]) == 3
+    assert k.main(["rollback", *_args(root), *OK, "--backup", str(tmp_path / "no_such_folder")]) == 3
     bk = next(root.glob("_backup_x1_*"))
     (bk / "backend" / "user_symbol_map.py").unlink()                       # incomplete backup
-    assert k.main(["rollback", *_args(root), "--backup", str(bk)]) == 3
+    assert k.main(["rollback", *_args(root), *OK, "--backup", str(bk)]) == 3
     (bk / "backend" / "user_symbol_map.py").write_text("# not the baseline", encoding="utf-8")   # wrong content
-    assert k.main(["rollback", *_args(root), "--backup", str(bk)]) == 3
+    assert k.main(["rollback", *_args(root), *OK, "--backup", str(bk)]) == 3
     assert {n: k.sha(root / "backend" / n) for n in k.FILES} == state, "paper_only.py and the five files untouched"
     assert (root / "backend" / "paper_only.py").exists()
+
+
+def test_install_refuses_when_already_installed_and_writes_no_second_backup(vps):
+    k, root = vps
+    ok = k.APPROVAL_TEMPLATE.replace("<YYYY-MM-DD>", "2026-12-05").replace("<NO|YES>", "NO")
+    assert k.main(["install", *_args(root), *OK, "--approval", ok]) == 0
+    assert k.main(["install", *_args(root), *OK, "--approval", ok]) == 3
+    assert len(list(root.glob("_backup_x1_*"))) == 1, "no second backup holding the new code"
+    assert all(k.sha(root / "backend" / n) == k.FILES[n][0] for n in k.FILES)
+
+
+@pytest.mark.parametrize("vps_t,et_t", [
+    ("2026-12-05T20:20:00", "2026-12-05T14:20:00"),      # collector minutes
+    ("2026-12-05T23:40:00", "2026-12-05T17:40:00"),      # near the 23:45 trigger
+    ("2026-12-04T17:10:00", "2026-12-04T11:10:00"),      # market hours
+])
+def test_rollback_follows_the_same_install_windows(vps, vps_t, et_t):
+    k, root = vps
+    ok = k.APPROVAL_TEMPLATE.replace("<YYYY-MM-DD>", "2026-12-05").replace("<NO|YES>", "NO")
+    assert k.main(["install", *_args(root), *OK, "--approval", ok]) == 0
+    state = {n: k.sha(root / "backend" / n) for n in k.FILES}
+    bk = next(root.glob("_backup_x1_*"))
+    assert k.main(["rollback", *_args(root), "--now-vps", vps_t, "--now-et", et_t, "--backup", str(bk)]) == 3
+    assert {n: k.sha(root / "backend" / n) for n in k.FILES} == state, "nothing changed"
 
 
 def test_the_kit_payload_is_exactly_the_committed_files():

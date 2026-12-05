@@ -129,6 +129,10 @@ def install(a) -> int:
     if not precheck(a):
         return 3
     root = Path(a.app_root); be = root / "backend"
+    done = [n for n, (post, pre) in FILES.items() if sha(be / n) == post]
+    if done:                                   # PreCheck calls this a pass; installing again would back up NEW code as "before"
+        print("REFUSED: already installed (%s). Nothing to install, nothing written. To go back, use rollback with the "
+              "original backup folder." % ", ".join(done)); return 3
     now_vps, _ = _clocks(a)
     bdir = root / ("_backup_x1_" + now_vps.strftime("%Y%m%d_%H%M%S"))
     (bdir / "backend").mkdir(parents=True, exist_ok=False)
@@ -154,6 +158,10 @@ def rollback(a) -> int:
     locks = find_locks(root)
     if locks:
         print("REFUSED: lock present (never deleted):", locks); return 3
+    now_vps, now_et = _clocks(a)               # the same install rules as install: collector, LIVE triggers, market closed
+    why = window_problems(now_vps, now_et)
+    if why:
+        print("REFUSED: not an allowed slot (%s). Nothing was changed." % "; ".join(why)); return 3
     # a backup is valid only if it holds every file that existed before AND its hash list, and each file is the baseline
     need = [n for n, (post, pre) in FILES.items() if pre]
     missing = [n for n in need if not (bdir / "backend" / n).is_file()]
