@@ -194,6 +194,23 @@ def test_a_lock_appearing_mid_install_does_not_stop_the_restore_and_is_not_delet
     assert (root / "collection.lock").read_text(encoding="utf-8") == "held"
 
 
+def test_postcheck_warns_about_a_stale_score_log_only_while_the_market_is_open(vps, capsys):
+    import os
+    import time
+    k, root = vps
+    ok = _approval(k)
+    assert k.main(["install", *_args(root), *OK, "--approval", ok]) == 0
+    tick = root / "score_ticks"
+    tick.mkdir()
+    f = tick / "2026-12-04.jsonl"
+    f.write_text("{}", encoding="utf-8")
+    os.utime(f, (time.time() - 3600, time.time() - 3600))                    # an hour old
+    k.main(["postcheck", *_args(root), "--skip-import", "--skip-service", "--now-et", "2026-12-04T11:00:00"])
+    assert "WARN  paper book score log" in capsys.readouterr().out            # market open: warned
+    k.main(["postcheck", *_args(root), "--skip-import", "--skip-service", "--now-et", "2026-12-05T14:00:00"])
+    assert "INFO  paper book score log" in capsys.readouterr().out            # Saturday: only information
+
+
 def test_the_kit_calendar_equals_the_backend_calendar():
     import datetime as dt
     import market_calendar as mc

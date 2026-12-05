@@ -46,6 +46,7 @@ COLLECTOR_MINUTES = (5, 35)
 LIVE_TRIGGERS = ((5, 45), (11, 45), (14, 35), (23, 45))
 TRIGGER_MARGIN_MIN = 10
 SERVICE = "USStockReader"
+SCORE_LOG_MAX_AGE_MIN = 15      # a WARN only: the log may be quiet when no trade is open
 # NYSE calendar, 2026 to 2029 only (same dates as backend/market_calendar.py, pinned by a test). A weekday holiday is a
 # closed market; an early-close day closes at 13:00. A date outside these years is refused (fail closed).
 CALENDAR_YEARS = (2026, 2027, 2028, 2029)
@@ -77,6 +78,15 @@ def find_locks(root: Path) -> list:
     return sorted(set(out))
 
 
+def market_open(now_et) -> bool:
+    """True from 09:25 to 5 minutes after the close of a NYSE trading day inside the calendar table; holidays are closed."""
+    d = now_et.date().isoformat()
+    if now_et.year not in CALENDAR_YEARS or now_et.weekday() >= 5 or d in NYSE_HOLIDAYS:
+        return False
+    close = (13 if d in NYSE_EARLY_CLOSES else 16) * 60 + 5
+    return 9 * 60 + 25 <= now_et.hour * 60 + now_et.minute < close
+
+
 def window_problems(now_vps: dt.datetime, now_et) -> list:
     why = []
     if COLLECTOR_MINUTES[0] <= now_vps.minute <= COLLECTOR_MINUTES[1]:
@@ -90,11 +100,9 @@ def window_problems(now_vps: dt.datetime, now_et) -> list:
     elif now_et.year not in CALENDAR_YEARS:
         why.append("market calendar covers %s only; New York date %s is outside it, cannot prove the market is closed"
                    % (" and ".join(map(str, CALENDAR_YEARS)), now_et.date()))
-    elif now_et.weekday() < 5 and now_et.date().isoformat() not in NYSE_HOLIDAYS:
-        close = (13 if now_et.date().isoformat() in NYSE_EARLY_CLOSES else 16) * 60 + 5     # 5 minutes after the bell
-        if 9 * 60 + 25 <= now_et.hour * 60 + now_et.minute < close:
-            why.append("market hours (New York %s%s)" % (now_et.strftime("%a %H:%M"),
-                       ", early close 13:00" if now_et.date().isoformat() in NYSE_EARLY_CLOSES else ""))
+    elif market_open(now_et):
+        why.append("market hours (New York %s%s)" % (now_et.strftime("%a %H:%M"),
+                   ", early close 13:00" if now_et.date().isoformat() in NYSE_EARLY_CLOSES else ""))
     return why
 
 
@@ -114,7 +122,7 @@ def _line(ok: bool, name: str, detail: str = "") -> bool:
     return ok
 
 
-def precheck(a, quiet=False) -> bool:
+def precheck(a) -> bool:
     root = Path(a.app_root)
     be = root / "backend"
     now_vps, now_et = _clocks(a)
@@ -257,11 +265,17 @@ def postcheck(a) -> bool:
         res.append(_line(False, "import check", "%s: %s%s" % (type(e).__name__, e, hint)))
     tick_dir = Path(a.app_root) / "score_ticks"
     files = sorted(tick_dir.glob("*.jsonl")) if tick_dir.is_dir() else []
+    _, now_et = _clocks(a)
+    live = now_et is not None and market_open(now_et)
     if files:
         age = (dt.datetime.now() - dt.datetime.fromtimestamp(files[-1].stat().st_mtime)).total_seconds() / 60
-        print("INFO  paper book score log newest file %s, %.0f min old (fresh only while the market is open)" % (files[-1].name, age))
+        stale = live and age > SCORE_LOG_MAX_AGE_MIN
+        print("%-5s paper book score log newest file %s, %.0f min old%s" % (
+            "WARN" if stale else "INFO", files[-1].name, age,
+            " - the market is open and the log is older than %d min: look at Strategy Trades before leaving it" % SCORE_LOG_MAX_AGE_MIN
+            if stale else " (fresh only while the market is open; not proof either way when it is closed)"))
     else:
-        print("INFO  no score_ticks folder here (a local copy) - check on the VPS")
+        print("%-5s no score_ticks folder here%s" % ("WARN" if live else "INFO", " while the market is open: check on the VPS" if live else " (a local copy or the market is closed) - check on the VPS"))
     if not a.skip_service:
         try:
             out = subprocess.run(["sc", "query", SERVICE], capture_output=True, text=True, timeout=20).stdout

@@ -91,7 +91,8 @@ PASS  owner MT5 gate present
 PASS  Takion gate present
 PASS  user copy refuses HPE              (None, 'PAPER_ONLY')
 PASS  user mapping refuses HPE           PAPER_ONLY
-INFO  paper book score log newest file <today>.jsonl, <n> min old (fresh only while the market is open)
+INFO  paper book score log newest file <today>.jsonl, <n> min old (market closed: not proof either way)
+      (or, with the market open and the log older than 15 min: `WARN ... look at Strategy Trades before leaving it`; a WARN does not fail the PostCheck because the log may be quiet when no trade is open)
 PASS  service USStockReader              RUNNING
 POSTCHECK: ALL PASS
 ```
@@ -108,6 +109,6 @@ Run against a fake app folder built from the parent commit's files plus the four
 slot: ALL PASS (output above, 14 lines). In the collector slot, near a trigger, in market hours, with a lock, with a
 hand-edited file and with a changed paper-book file: STOP, nothing written, the lock untouched. Install with a wrong or
 partial sentence, or with "Universe change included: YES": refused, nothing written. Approved install on the fake folder:
-backup written, 6 of 6 hashes match; rollback restores all six. These are the 26 tests in
+backup written, 6 of 6 hashes match; rollback restores all six. These are the 27 tests in
 `backend/tests/test_paper_only_kit.py`. Against the local repository copy (which already holds the new files) PreCheck
 reads `ALREADY INSTALLED` for the six files and runs without errors.
