@@ -62,7 +62,7 @@ reason with the broker: **UNKNOWN**; consistent with our own closes in every cas
 State now: **both closed**, at MT5 and in our records, and not open at MT5 on 2026-12-05 15:47 UTC. They were
 held about 40 hours (25 November 15:42 to 27 November 14:31 UTC), including the 26 November holiday, at a net broker
 result of about -1.4 -1.5 -3.0 (commission) -0.4 (swap) = about -6.3 (profit, commission and swap together). The same
-failure kept the other 18 old positions listed 27 November 07:41 open in the log (section 5).
+gateway failure left 18 other positions (tickets 881569 to 902674) wrongly open in the log until a reconcile on 27 November 07:41 UTC (section 5).
 
 ## 4. The early-close gap
 
