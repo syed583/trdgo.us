@@ -31,7 +31,7 @@ Baseline hashes (from the baseline doc):
 |---|---|
 | demo_trade_service.py | b58cee7f648571d7f57d4324b8a804836b7ec02f6254fc140fc797a446761c6d |
 | tab_settings.py | 82beb391ab12a1f5b575262efd2d4840701c45fc0d47a19c65c2d2e8cbf87ea6 |
-| paper_fills.py | efd292010b3e0696f57209b2a19cae36ca05ae5de22c16788da6a71f80c9c180 |
+| paper_fills.py | efd292010b3e0696957209b2a19cae36ca05ae5de22c16788da6a71f80c9c180 |
 | models_demo_trades.py | a4f60f2da9d98f56cf4a4b74545e9bc67a1ff8c04285c8c2732effd1faad6c5d |
 
 Backup folders (prefix of the SHA-256 printed; full hashes were not printed for the backups):
