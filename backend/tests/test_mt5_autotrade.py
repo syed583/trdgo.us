@@ -741,3 +741,40 @@ def test_refresh_is_audited_even_when_refused_and_raw_params_route_reads_the_bro
     rows = {x["symbol"]: x for x in AT.sizing_table()["rows"]}
     assert rows["AAPL"]["contract_size"] == 100.0 and rows["AAPL"]["contract_size_source"] == "fallback-100" and rows["AAPL"]["valid"] is True
     assert AT.raw_symbol_params("ZZZZ")["ok"] is False and AT.raw_symbol_params("")["reason"] == "NO_SYMBOL"
+
+
+# ------------------------------------------------------------------ early-close days: the sweep follows the 13:00 close (27 Nov 2026 is the day after Thanksgiving)
+def test_eod_window_follows_the_session_close():
+    assert AT.eod_window(_et(10, 0)) == (AT.EOD_SWEEP_START, AT.EOD_SWEEP_END) == ((15, 45), (15, 58))       # an ordinary Thursday
+    assert AT.eod_window(_et(10, 0, day=27)) == ((12, 45), (12, 58))                                        # 13:00 close
+    assert AT.eod_window(_dt(2026, 12, 24, 10, 0, tzinfo=_ET)) == ((12, 45), (12, 58))                       # Christmas Eve
+
+
+def test_early_close_sweep_closes_at_1245_not_at_1545(fake):
+    _connected(fake)
+    assert AT.on_paper_event(entry(trade_id=1, strategy="grok"))["ok"]
+    assert AT.sweeper_tick(_et(12, 44, day=27)) is None and len(_closes(fake)) == 0
+    assert AT.sweeper_tick(_et(12, 45, day=27)) == "sweep"
+    assert len(_closes(fake)) == 1 and AT.open_positions() == {}
+    assert AT.sweeper_tick(_et(12, 50, day=27)) is None
+
+
+def test_on_an_early_close_day_1545_is_no_longer_a_sweep_time(fake):
+    _connected(fake)
+    assert AT.on_paper_event(entry(trade_id=1, strategy="grok"))["ok"]
+    assert AT.sweeper_tick(_et(15, 45, day=27)) is None and len(_closes(fake)) == 0, "the window moved to 12:45-12:58"
+
+
+def test_the_pending_retry_still_runs_before_the_early_close_window(fake):
+    _connected(fake)
+    assert AT.on_paper_event(entry(trade_id=1, strategy="grok"))["ok"]
+    fake.close_script = [{"code": 10018, "message": "Market is closed", "nodeName": "mt5-1"}]
+    assert AT.sweeper_tick(_et(15, 46, day=26)) == "sweep"                                                  # Thanksgiving Eve's regular day
+    assert AT.sweeper_tick(_et(9, 31, day=27)) == "retry" and fake.positions == {}
+
+
+def test_if_the_calendar_cannot_be_read_the_regular_window_is_used(monkeypatch):
+    import market_calendar as mc
+    monkeypatch.setattr(mc, "close_time", lambda d: (_ for _ in ()).throw(RuntimeError("no calendar")))
+    assert AT.eod_window(_et(10, 0, day=27)) == ((15, 45), (15, 58))
+

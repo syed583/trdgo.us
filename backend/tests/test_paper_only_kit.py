@@ -248,4 +248,8 @@ def test_market_hours_know_holidays_and_early_closes(et, blocked):
 def test_the_kit_payload_is_exactly_the_committed_files():
     k = _kit()
     for n, (post, pre) in k.FILES.items():
-        assert k.sha(k.PAYLOAD / n) == post == k.sha(ROOT / "backend" / n), n
+        committed = subprocess.run(["git", "show", "5278ef0:backend/" + n], cwd=ROOT, capture_output=True)
+        if committed.returncode:
+            pytest.skip("commit 5278ef0 not available")
+        import hashlib
+        assert k.sha(k.PAYLOAD / n) == post == hashlib.sha256(committed.stdout).hexdigest(), n

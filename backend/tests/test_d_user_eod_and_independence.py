@@ -206,3 +206,13 @@ def test_strategy_trades_no_longer_claims_paper_only():
     page = (BACKEND.parent / "frontend" / "src" / "pages" / "StrategyTradesPage.tsx").read_text(encoding="utf-8")
     assert "Paper only — no real orders." not in page
     assert "no real orders are placed" in page and "here" in page
+
+
+# --------------------------------------------------------------------------- early close: the users' sweep follows the 13:00 close too
+@pytest.mark.parametrize("hh,mm,acts", [(12, 44, False), (12, 45, True), (12, 58, True), (12, 59, False), (15, 45, False)])
+def test_the_user_sweep_follows_an_early_close(swept, monkeypatch, hh, mm, acts):
+    _at(monkeypatch, hh, mm, weekday_offset=11)          # 2026-11-27, the day after Thanksgiving: 13:00 close
+    out = CP.sweep_once()
+    assert (out["action"] == "EOD_SWEEP") is acts
+    assert bool(swept) is acts
+

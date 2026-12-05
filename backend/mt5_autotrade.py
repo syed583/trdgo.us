@@ -60,6 +60,29 @@ SETTINGS_DEFAULTS = {"shares_per_trade": 10, "max_open_positions": 20, "daily_lo
 # the broker refused every close with "Market is closed"): sweep every open position of ours from EOD_SWEEP_START, retrying
 # until EOD_SWEEP_END; a close refused with MARKET_CLOSED waits in the pending-close queue and is retried from PENDING_RETRY_FROM.
 EOD_SWEEP_START, EOD_SWEEP_END, PENDING_RETRY_FROM = (15, 45), (15, 58), (9, 31)
+
+
+def eod_window(now_et) -> tuple:
+    """(start, end) of the end-of-day sweep for this New York date, as (hour, minute) pairs.
+
+    EOD_SWEEP_START / EOD_SWEEP_END are the regular-day window, 15 and 2 minutes before the 16:00 close. On an early-close
+    day (13:00 close: the day after Thanksgiving, 24 December, 3 July) the same distances from the close apply, so the sweep
+    runs 12:45-12:58 and not 2 hours 45 minutes after the market has shut, when the broker only refuses the close. If the
+    calendar cannot be read the regular window is used, which is the behaviour before this change."""
+    try:
+        import market_calendar as mc
+        c = mc.close_time(now_et.date())
+        close_min = c.hour * 60 + c.minute
+    except Exception:  # noqa: BLE001
+        return EOD_SWEEP_START, EOD_SWEEP_END
+    regular_close = 16 * 60
+    if close_min == regular_close:
+        return EOD_SWEEP_START, EOD_SWEEP_END
+
+    def shift(hm):
+        m = close_min - (regular_close - (hm[0] * 60 + hm[1]))
+        return (m // 60, m % 60)
+    return shift(EOD_SWEEP_START), shift(EOD_SWEEP_END)
 SWEEP_POLL_S = 30.0
 SETTINGS_LIMITS = {"shares_per_trade": (1, 10000), "max_open_positions": (1, 500), "daily_loss_pct": (0.1, 25.0)}
 MAX_CLOSE_ATTEMPTS = 3
@@ -1094,14 +1117,15 @@ def sweeper_tick(now_et=None) -> Optional[str]:
         return None
     hm = (now_et.hour, now_et.minute)
     today = now_et.date().isoformat()
-    if EOD_SWEEP_START <= hm < EOD_SWEEP_END:
+    win_start, win_end = eod_window(now_et)
+    if win_start <= hm < win_end:
         if _positions()["open"]:
             eod_sweep(now_et)
             return "sweep"
         if _sweep_state.get("last_sweep_date") != today:
             _sweep_state["last_sweep_date"] = today
         return None
-    if PENDING_RETRY_FROM <= hm < EOD_SWEEP_START and _positions().get("pending_close"):
+    if PENDING_RETRY_FROM <= hm < win_start and _positions().get("pending_close"):
         last = _sweep_state.get("last_retry_at")
         if last and (time.time() - datetime.fromisoformat(last).timestamp()) < 55:
             return None

@@ -891,7 +891,8 @@ def sweep_once() -> dict:
     today = now.date().isoformat()
     _sweep_state["last_run"] = now.strftime("%Y-%m-%d %H:%M:%S")
 
-    if _in_window(now, AT.EOD_SWEEP_START, AT.EOD_SWEEP_END):
+    win_start, win_end = AT.eod_window(now)          # the same window as the owner's engine, early closes included
+    if _in_window(now, win_start, win_end):
         res = sweep_now("EOD_SWEEP")
         _sweep_state["closed"] += res["closed"]
         _sweep_state["failed"] = res["failed"]
