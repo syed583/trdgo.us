@@ -1,97 +1,109 @@
 # MT5 audit, account 250094, after the 27 November 2026 early close (12:45 New York)
 
-STATUS: **INCOMPLETE. Steps 1 to 3 are NOT verified.** They need a read from the MT5 gateway and the production
-database. Neither can be reached from the development machine (the gateway key and the production database exist only
-on the VPS, and local tools must never touch the production database). Nothing was read, ordered, closed, modified,
-restarted, installed or pushed. Step 4 (the early-close gap) was done from the code and is complete.
+Read-only. Nothing was ordered, closed, modified, restarted, installed or pushed. Sources: the owner's read-only run of
+the audit script on the VPS on 2026-12-05 (broker read at 15:47:32 UTC; records read from the production database in a
+READ ONLY session) and the repository code. The raw output is not committed (it is long); the figures below are copied
+from it.
 
 ## 1. Summary
 
-- **Do MT5 and our records agree now? UNKNOWN.** No current reading of account 250094 exists in this report, and
-  old numbers are not reused as current.
-- What the owner must look at first, once the read-only audit below has run: **PFE tickets 906269 and 906270**.
-  Last known (kit V log, 2026-11-27): both were really open at MT5 as SHORT positions and in our order log, while the
-  software had closed its own trades on 25 November. The same note says the service was to close them at 09:31 ET
-  unless closed by hand. Their state after that is not known.
-- **Account 250094 is a copy-trading USER account** (login 250094, "user ..7036, DEMO", `docs/MT5_SLIPPAGE_AUDIT.md`),
-  not the owner's own demo account 250086. The closing code for it is `user_copy_service.py`. The request's wording
-  "MT5 owner path" does not match.
-- Early-close gap: **CONFIRMED in the code** (section 4): a position still open after the paper close on 27 November
-  was not touched by any sweep until 15:45 ET, when the market had been closed for 2 hours 45 minutes, and then the
-  broker refuses it; the retry is next Monday 09:31 ET (30 November), over a weekend.
+- **Do MT5 and our records agree? YES, for everything this audit could read.**
+  - MT5 has **0 open positions** on account 250094 now.
+  - Our records have **no trade left open** from 25 to 28 November (every FILLED row has a CLOSED row).
+  - All **40 closed deals** MT5 shows for 27 and 28 November match a record: same ticket, same symbol, close price
+    equal to the record's close price within the tolerance (0.10 % of the price or $0.02, whichever is larger).
+    No deal on 28 November (a Saturday).
+- **PFE 906269 and 906270 are closed** (section 3). Both were kept open in error from 25 November to 27 November
+  09:31 New York because every close failed; they were closed at 28.46 by the 09:31 retry.
+- **The early-close gap did not bite on 27 November.** Every position of that day was closed by 12:45 New York, by the
+  paper book's own exits mirrored to MT5 (section 4). The gap is still in the code.
+- What the owner should look at first: the **two PFE positions' history** (a two-day overnight hold, loss about
+  2.9 plus costs) and **why every close failed on 25 and 26 November** (trial gateway expired, then a missing id
+  parameter; both fixed by kit W on 27 November, per `docs/KIT_V_PROGRESS.md`). Nothing in the audit needs a trade
+  action.
+- **Account 250094 is a copy-trading USER account** (`docs/MT5_SLIPPAGE_AUDIT.md`), not the owner's demo account 250086.
 
-## 2. The read-only audit the owner runs on the VPS (not run yet)
+## 2. MT5 against our records, 27 and 28 November
 
-The script was written for this audit and is in the chat reply that came with this report, not committed (the task
-allowed a report file only). It:
-- opens one database session set READ ONLY and runs SELECTs only (`user_mt5_orders` for the account, 25 to 28 November
-  plus every row of tickets 906269 and 906270 at any date; `demo_trades` for the same trade ids);
-- asks the broker only two GETs: `OpenedOrders` (open positions now) and `OrderHistory` (closed deals, 27 and 28
-  November UTC), using the user's own session as `mt5_phantom_list.py` does;
-- loads `backend\.env` explicitly (the defect noted in `docs/KIT_V_PROGRESS.md`), prints no password, key or token;
-- compares and labels: OPEN IN MT5 BUT CLOSED IN OUR RECORDS, OPEN IN OUR RECORDS BUT NOT IN MT5, VOLUME OR SIDE
-  DIFFERS, PRICE DIFFERS BEYOND TOLERANCE, MATCHES, or UNKNOWN. **Price tolerance: 0.10 % of the price or 2 cents,
-  whichever is larger.** A close reason is printed on both sides and is never guessed.
-- If the gateway or the history cannot be read it says so and stops. The comparison logic was tested locally with
-  fake data (four cases). The database and gateway parts have NOT been run anywhere.
+Broker times are UTC+2; our records are UTC. Inferred, not stated by the broker: PFE closed at 14:31:29 in our records
+and at 16:31:29 at the broker, and the 12:45 New York close is 17:45 in our records and 19:45 at the broker.
 
-Existing read-only tools that cover part of it: `deploy/mt5_phantom_list.py --login 250094 --broker` (open positions
-and closing deals of the log-open tickets) and `deploy/mt5_user_audit.py --login 250094 --days 5` (records). Neither
-lists every closed deal on 27 and 28 November, which is why the new script exists.
+| Result | Count | Tickets |
+|---|---|---|
+| MATCHES (closed in both, close price within tolerance) | 40 | 906269, 906270, 912461-912463, 912466-912469, 912474-912475, 912480-912483, 912485, 912508-912516, 912551-912553, 912555-912556, 912637, 912641-912643, 912651-912654, 912665-912666 |
+| OPEN IN MT5 BUT CLOSED IN OUR RECORDS | 0 | none open at MT5 |
+| OPEN IN OUR RECORDS BUT NOT IN MT5 | 0 | |
+| DEAL WITH NO RECORD | 0 | |
+| VOLUME OR SIDE DIFFERS | not tested by the script (see section 5) | |
+| PRICE DIFFERS BEYOND TOLERANCE | 0 | |
 
-## 3. Results (to be filled from the pasted output)
+Of the 40: 38 were opened and closed on 27 November (38 FILLED rows, 38 CLOSED rows), plus the two PFE tickets that
+were opened on 25 November. Total of the 40 broker profits: +29.60; commission -1.50 per deal (-60.00); swap -0.40
+(PFE only); net about -30.80. The record side of the P/L was not printed, so profit was not compared (UNKNOWN).
 
-| Item | Result |
-|---|---|
-| MT5 open positions now (ticket, symbol, side, volume, open price, current price, P&L, open time) | NOT READ |
-| MT5 closed deals 27 and 28 Nov | NOT READ |
-| Our records 25 to 28 Nov (trade id, symbol, side, status, close reason, close time, P&L) | NOT READ |
-| Comparison per position and per deal | NOT DONE |
-| PFE 906269: every status it has had | NOT READ |
-| PFE 906270: every status it has had | NOT READ |
-| Is any position in the early-close state (open after 12:45 ET on 27 November)? | UNKNOWN until the history is read |
+Close reasons: the broker's close comment is empty on all 40 deals, so the broker cannot confirm any reason. The
+reasons are our own (SCORE_EXIT, EOD_CLOSE, PENDING_RETRY), and the close times line up with our own exits
+(for example EOD_CLOSE at 17:45:03 to 17:45:08 in our records, 19:45:03 to 19:45:08 at the broker). Agreement of the
+reason with the broker: **UNKNOWN**; consistent with our own closes in every case checked.
 
-PFE evidence on file (not current): `docs/KIT_V_PROGRESS.md` lines 70 to 73: "log-open now 2 = PFE SHORT 906269,
-906270, really open" on 2026-11-27, after 18 phantom rows were recorded closed with the broker's own prices. The slippage
-audit (`docs/MT5_SLIPPAGE_AUDIT.md` line 77) mentions two PFE positions among 20 with failed closes (502 CLOSE_FAIL).
+## 3. PFE tickets 906269 and 906270, every status
 
-## 4. Early-close gap (from the code, in the worktree; the VPS copy of `mt5_autotrade.py` has the same hash as this
-repository's, `f4b45345…`, verified 2026-12-05; the user-side files were not hash-checked on the VPS)
+| When (UTC) | Event | Detail |
+|---|---|---|
+| 2026-11-25 15:42:28 | FILLED | SHORT, 0.1 lot, 28.32 (906269) and 28.31 (906270); software trades 3847 and 3848 |
+| 2026-11-25 16:01:35 / 16:01:50 | software exit | trades 3847 and 3848 closed in the paper book as SCORE_EXIT at 28.34 (loss 7.06 each) |
+| 2026-11-25 16:01:39 / 16:01:55 | CLOSE_FAIL | first MT5 close attempts: "CloudTrial failed ... Trial expired" |
+| 2026-11-25 20:45 to 20:59 | CLOSE_FAIL (repeated) | the end-of-day sweep, same error, retried every 30 s |
+| 2026-11-26 14:31 | CLOSE_FAIL | same error |
+| 2026-11-26 14:43 to 20:59 | CLOSE_FAIL (repeated) | error changed to "Id parameter is required" |
+| 2026-11-27 14:31:29 | CLOSED | via PENDING_RETRY (09:31 New York) at 28.46 for both |
+| broker, 2026-11-27 16:31:29 (broker time) | deal | closed at 28.46; profit -1.4 and -1.5, commission -1.5 each, swap -0.2 each |
 
-Line numbers differ a little from the ones in the request (they moved): `mt5_autotrade.py:62` and `:1097`,
-`user_copy_service.py:889` and `:894`.
+State now: **both closed**, at MT5 and in our records, and not open at MT5 on 2026-12-05 15:47 UTC. They were
+held about 40 hours (25 November 15:42 to 27 November 14:31 UTC), including the 26 November holiday, at a net broker
+result of about -1.4 -1.5 -3.0 (commission) -0.4 (swap) = about -6.3 (profit, commission and swap together). The same
+failure kept the other 18 old positions listed 27 November 07:41 open in the log (section 5).
+
+## 4. The early-close gap
+
+Code (this repository; `mt5_autotrade.py` on the VPS has the same hash as this copy, `f4b45345…`, verified 2026-12-05;
+the user-side files were not hash-checked):
 
 ```
-mt5_autotrade.py:62    EOD_SWEEP_START, EOD_SWEEP_END, PENDING_RETRY_FROM = (15, 45), (15, 58), (9, 31)
-mt5_autotrade.py:1097  if EOD_SWEEP_START <= hm < EOD_SWEEP_END:
-mt5_autotrade.py:1104  if PENDING_RETRY_FROM <= hm < EOD_SWEEP_START and _positions().get("pending_close"):
-user_copy_service.py:889  if now.weekday() >= 5:            (weekend: nothing at all)
+mt5_autotrade.py:62       EOD_SWEEP_START, EOD_SWEEP_END, PENDING_RETRY_FROM = (15, 45), (15, 58), (9, 31)
+mt5_autotrade.py:1097     if EOD_SWEEP_START <= hm < EOD_SWEEP_END:
+mt5_autotrade.py:1104     if PENDING_RETRY_FROM <= hm < EOD_SWEEP_START and _positions().get("pending_close"):
+user_copy_service.py:889  if now.weekday() >= 5:
 user_copy_service.py:894  if _in_window(now, AT.EOD_SWEEP_START, AT.EOD_SWEEP_END):
 user_copy_service.py:903  if (now.hour, now.minute) >= AT.PENDING_RETRY_FROM and now.hour < 12 \
 ```
 
-- Neither file references the market calendar or an early close (searched: no `early_close`, no `market_calendar`).
-- On 27 November the market closed at 13:00 ET. The sweep window is the fixed 15:45 to 15:58 ET, so nothing
-  swept before 15:45; at that time the broker refuses with MARKET_CLOSED, the close is queued
-  (`mt5_autotrade.py` `_queue_pending`) and retried from 09:31 ET on the next trading day, Monday 30 November
-  (the user path also skips weekends, line 889).
-- **Conclusion: a position still open after 12:45 ET on 27 November would NOT have been closed by the sweep that day.**
-  Closing on 27 November depended only on the paper book's own exit events (the paper end-of-day close is 15 minutes
-  before the close, 12:45 ET on an early-close day), which the copy engine mirrors. That mirroring is the expected
-  mechanism; it is not proven here.
-- Whether any position is in that state: UNKNOWN until Step 1 is read. A position opened on or before 27 November
-  that is still open at MT5 now, with a closing deal after 13:00 ET or none, would be one.
-- Not fixed here (listed, not changed): the sweep follows no early closes.
+Neither file references the market calendar or an early close. A position still open after 12:45 New York on 27
+November would **not** have been swept that day: the sweep starts at 15:45 New York, two hours 45 minutes after the
+13:00 close, the broker refuses it as market closed, and the retry is the next trading day at 09:31 (Monday 30
+November; the user path also skips weekends, line 889).
 
-## 5. What is verified and what is not
+**Is any position in that state? No.** Evidence (read from MT5 and the database): the last deal of 27 November at the
+broker is at 19:45:08 broker time (12:45:08 New York); the latest close in our records is 17:45:08 UTC (12:45:08 New
+York). The 13 positions still open at the early close (DIS x3, COP x3, PCG, NKE, BA, LLY, PFE x3) were all closed by the
+paper book's own end-of-day exit at 12:45:01 New York, which the copy engine mirrored within seconds. Also, MT5 shows 0
+open positions now. So on 27 November the closing depended on the mirrored paper exit, not on the sweep. The gap is
+listed, not fixed.
 
-| Verified (read from the repository) | Not verified |
+## 5. Verified and not verified
+
+| Verified (read from MT5 or the database) | Not verified |
 |---|---|
-| Account 250094 is a user account, not 250086 | Anything about MT5 positions or deals now |
-| The sweep windows and the absence of any early-close logic (lines above) | Anything in the production database for 25 to 28 November |
-| The comparison logic of the audit script (four fake cases) | The audit script against the real database and gateway |
-| The PFE history up to 2026-11-27 as written in `KIT_V_PROGRESS.md` | PFE 906269 and 906270 status today |
-| `mt5_autotrade.py` on the VPS equals the repository copy (hash, 2026-12-05) | Hashes of the user-side files on the VPS |
+| 0 open positions at MT5 now (15:47 UTC, 2026-12-05) | MT5 history before 27 November (25 and 26 November closes) |
+| 40 closed deals 27 and 28 November; every one has a record with a matching close price | The close side and volume of each deal were NOT compared by the script. By hand: volume 10,000,000 in the broker's unit is read as 0.1 lot (assumed unit), and the sign of each profit against the price move agrees with the record's side in all 40 deals (38 long, 2 PFE short). This is an inference, not a field comparison |
+| Every FILLED row from 25 to 28 November has a CLOSED row | P/L of the records against the broker (record P/L was not printed) |
+| PFE 906269 and 906270 statuses (table above) | Broker close reason (empty on every deal) |
+| No position held after 12:45 New York on 27 November | |
+| The 18 older rows (tickets 881569 to 902674) were recorded CLOSED on 27 November 07:41 UTC with reason `AT_BROKER:STOP/TARGET` and the broker's own prices, and their software trades show the same exits | Whether those 18 closes match the broker: they closed on 18 to 24 November, outside the history window read here (the earlier kit V reconcile took the prices from the broker) |
 
-The paper-only change (commit 5278ef0, HPE) is not installed, so the VPS runs the older code. It does not affect this
-audit.
+The rest of the 25 and 26 November rows are SKIPPED (MAX_OPEN_POSITIONS, trial-expired API errors, NOT_ENOUGH_MARGIN)
+and CLOSE_FAIL rows: they opened nothing, and MT5 shows nothing open now.
+
+Not changed and not fixed: the sweep ignores early closes; the missing price in the audit script's side check; the
+earlier `mt5_gateway_check.py` `load_dotenv` defect. The paper-only change (commit 5278ef0) is not installed, so the VPS
+runs the older code; it does not affect this audit.
