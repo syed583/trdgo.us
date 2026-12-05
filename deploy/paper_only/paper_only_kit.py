@@ -1,0 +1,233 @@
+"""PREPARED, NOT INSTALLED. Install kit for commit 5278ef0 (paper-only symbols: HPE refused on owner MT5, copy users,
+user mapping and Takion). Run on the VPS from C:\\apps\\us-stock-reader with the backend venv python:
+
+    python deploy\\paper_only\\paper_only_kit.py precheck          read-only
+    python deploy\\paper_only\\paper_only_kit.py postcheck         read-only (after an install AND a restart)
+    python deploy\\paper_only\\paper_only_kit.py template          prints the approval sentence to fill in
+    python deploy\\paper_only\\paper_only_kit.py install --approval "<filled sentence>"
+    python deploy\\paper_only\\paper_only_kit.py rollback --backup <_backup_x1_... folder>
+
+It never restarts a service, never deletes a lock file, never calls MT5, Takion, a provider or the database. The universe
+change is NOT part of this kit (no symbol is confirmed in writing). Exit codes: 0 OK, 3 refused / check failed.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+COMMIT = "5278ef0"
+KIT_DIR = Path(__file__).resolve().parent
+PAYLOAD = KIT_DIR / "payload"
+
+# name -> (sha256 AFTER install = payload, sha256 BEFORE = parent commit's file, None = new file)
+FILES = {
+    "mt5_autotrade.py":     ("4b09d028f461c910ab66050081691f89d1acdaedb6d461b110ce9d951059c375", "f4b45345567bdf77fe9c7acf33b43f36a751e8b03e5dcc1a84da0e463dab2878"),
+    "paper_only.py":        ("444489808b3a4fb57258df592fc62bdc06f41899c2f480a0c40e9c9876bc58a7", None),
+    "takion_trading.py":    ("25e2cd3879c82ce2bb31108a2a53cf2cd2eec4adbc3db61d5a66ae74dd485aec", "b94ef7b9cd23c20d7ad2863b9f46264fcf669bd93dadf7d6db3dcb27cd7ec43b"),
+    "user_copy_service.py": ("9a776a5a81d344c37e0c3784fed1007aaa4bc5ba6f7402c0c7bab61a79af08d6", "168f20763bde632495571347972a1a2b35def68d617a2e238529c7b38af2321b"),
+    "user_mt5_routes.py":   ("50d64ca13645a80f4d6bced6ced7c6987afa32244a2d2469d6cc62f35caa244d", "3b8882997e6f57fe1782219bdee811f1861ed509f14a7915a7a554824241c47a"),
+    "user_symbol_map.py":   ("a31321293456ca97a5c825ff97c31b173dc3bf4161566e2856f0eca9e3d1ad32", "2a6d8ef95eb78fff194925f3f2a8b12c16855ff4fa1aac170422b2d79f7bf659"),
+}
+# docs/LIVE_BASELINE_2026-12-05.md: the four paper-book files. This install must not change them.
+BASELINE = {
+    "demo_trade_service.py": "b58cee7f648571d7f57d4324b8a804836b7ec02f6254fc140fc797a446761c6d",
+    "tab_settings.py": "82beb391ab12a1f5b575262efd2d4840701c45fc0d47a19c65c2d2e8cbf87ea6",
+    "paper_fills.py": "efd292010b3e0696957209b2a19cae36ca05ae5de22c16788da6a71f80c9c180",
+    "models_demo_trades.py": "a4f60f2da9d98f56cf4a4b74545e9bc67a1ff8c04285c8c2732effd1faad6c5d",
+}
+# VPS clock = Dubai - 3 h = New York + 6 h
+COLLECTOR_MINUTES = (5, 35)
+LIVE_TRIGGERS = ((5, 45), (11, 45), (14, 35), (23, 45))
+TRIGGER_MARGIN_MIN = 10
+SERVICE = "USStockReader"
+
+APPROVAL_TEMPLATE = ("I approve installing commit 5278ef0 on the VPS on <YYYY-MM-DD>, with exactly these files: "
+                     + ", ".join("backend/" + n for n in FILES)
+                     + ". Universe change included: <NO|YES>. Signed: <name>.")
+
+
+def sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else "MISSING"
+
+
+def find_locks(root: Path) -> list:
+    out = []
+    for pat in ("collection.lock", "*/collection.lock", "*/*/collection.lock"):
+        out += [p for p in root.glob(pat) if p.is_file()]
+    return sorted(set(out))
+
+
+def window_problems(now_vps: dt.datetime, now_et) -> list:
+    why = []
+    if COLLECTOR_MINUTES[0] <= now_vps.minute <= COLLECTOR_MINUTES[1]:
+        why.append("collector window :%02d to :%02d (VPS minute %d)" % (*COLLECTOR_MINUTES, now_vps.minute))
+    mins = now_vps.hour * 60 + now_vps.minute
+    for h, m in LIVE_TRIGGERS:
+        if abs(mins - (h * 60 + m)) <= TRIGGER_MARGIN_MIN:
+            why.append("within %d minutes of the LIVE trigger %02d:%02d VPS" % (TRIGGER_MARGIN_MIN, h, m))
+    if now_et is None:
+        why.append("New York time unavailable: cannot prove the market is closed")
+    elif now_et.weekday() < 5 and 9 * 60 + 25 <= now_et.hour * 60 + now_et.minute < 16 * 60 + 5:
+        why.append("market hours (New York %s)" % now_et.strftime("%a %H:%M"))
+    return why
+
+
+def _clocks(a):
+    now_vps = dt.datetime.fromisoformat(a.now_vps) if a.now_vps else dt.datetime.now()
+    if a.now_et:
+        return now_vps, dt.datetime.fromisoformat(a.now_et)
+    try:
+        from zoneinfo import ZoneInfo
+        return now_vps, dt.datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
+    except Exception:
+        return now_vps, None
+
+
+def _line(ok: bool, name: str, detail: str = "") -> bool:
+    print("%-5s %-34s %s" % ("PASS" if ok else "FAIL", name, detail))
+    return ok
+
+
+def precheck(a, quiet=False) -> bool:
+    root = Path(a.app_root)
+    be = root / "backend"
+    now_vps, now_et = _clocks(a)
+    res = [_line(be.is_dir(), "backend folder", str(be))]
+    res.append(_line(all(sha(PAYLOAD / n) == FILES[n][0] for n in FILES), "kit payload hashes",
+                     "6 of 6 match the manifest" if all(sha(PAYLOAD / n) == FILES[n][0] for n in FILES) else "PAYLOAD CORRUPT"))
+    for n, (post, pre) in FILES.items():
+        cur = sha(be / n)
+        state = "baseline" if cur == pre else "ALREADY INSTALLED" if cur == post else "MISSING (new file)" if (pre is None and cur == "MISSING") else "UNKNOWN VERSION"
+        res.append(_line(state in ("baseline", "MISSING (new file)", "ALREADY INSTALLED"), "VPS " + n, "%s %s" % (state, cur[:12])))
+    for n, h in BASELINE.items():
+        res.append(_line(sha(be / n) == h, "paper book " + n, sha(be / n)[:12]))
+    locks = find_locks(root)
+    res.append(_line(not locks, "no *.lock file", "none" if not locks else "FOUND (never deleted): %s" % locks))
+    why = window_problems(now_vps, now_et)
+    res.append(_line(not why, "install window", "VPS %s | NY %s | ok" % (now_vps.strftime("%a %H:%M"), now_et.strftime("%a %H:%M") if now_et else "?") if not why else "; ".join(why)))
+    ok = all(res)
+    print("PRECHECK:", "ALL PASS" if ok else "STOP - do not install")
+    return ok
+
+
+def install(a) -> int:
+    need = [COMMIT, *("backend/" + n for n in FILES)]
+    s = a.approval or ""
+    if not all(x in s for x in need) or dt.date.today().isoformat() not in s and not a.now_vps:
+        print("REFUSED: the approval sentence must name the commit, today's date and every file. Run `template`."); return 3
+    if a.now_vps and a.now_vps[:10] not in s:
+        print("REFUSED: the approval sentence must name the date %s." % a.now_vps[:10]); return 3
+    low = s.lower()
+    if "universe change included: no" not in low:
+        print("REFUSED: this kit has no universe change; the sentence must say 'Universe change included: NO'."); return 3
+    if not precheck(a):
+        return 3
+    root = Path(a.app_root); be = root / "backend"
+    now_vps, _ = _clocks(a)
+    bdir = root / ("_backup_x1_" + now_vps.strftime("%Y%m%d_%H%M%S"))
+    (bdir / "backend").mkdir(parents=True, exist_ok=False)
+    lines = []
+    for n, (post, pre) in FILES.items():
+        if (be / n).is_file():
+            shutil.copy2(be / n, bdir / "backend" / n)
+        lines.append("%s  %s" % (sha(be / n), n))
+    (bdir / "HASHES_BEFORE.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("backup :", bdir)
+    for n in FILES:
+        tmp = be / (n + ".new")
+        shutil.copy2(PAYLOAD / n, tmp)
+        os.replace(tmp, be / n)
+    bad = [n for n in FILES if sha(be / n) != FILES[n][0]]
+    print("installed:", "OK 6 of 6 match" if not bad else "MISMATCH %s - run rollback" % bad)
+    print("NOT RESTARTED. The running service still holds the old code until it is restarted by the owner.")
+    return 0 if not bad else 3
+
+
+def rollback(a) -> int:
+    root = Path(a.app_root); be = root / "backend"; bdir = Path(a.backup)
+    locks = find_locks(root)
+    if locks:
+        print("REFUSED: lock present (never deleted):", locks); return 3
+    for n, (post, pre) in FILES.items():
+        src = bdir / "backend" / n
+        if src.is_file():
+            shutil.copy2(src, be / n)
+        elif pre is None and (be / n).is_file():
+            (be / n).unlink()                     # the one file this kit created
+    bad = [n for n, (post, pre) in FILES.items() if (sha(be / n) if pre else ("MISSING" if not (be / n).exists() else "x")) != (pre or "MISSING")]
+    print("rollback:", "OK all six match the baseline" if not bad else "MISMATCH %s" % bad)
+    print("NOT RESTARTED. Restart the service yourself to load the old code.")
+    return 0 if not bad else 3
+
+
+def postcheck(a) -> bool:
+    be = Path(a.app_root) / "backend"
+    res = [_line(sha(be / n) == FILES[n][0], "installed " + n, sha(be / n)[:12]) for n in FILES]
+    res += [_line(sha(be / n) == h, "unchanged " + n, sha(be / n)[:12]) for n, h in BASELINE.items()]
+    sys.path.insert(0, str(be))
+    try:
+        import paper_only
+        res.append(_line(paper_only.is_paper_only("HPE") and not paper_only.is_paper_only("AAPL"), "paper_only set", "HPE refused, AAPL not"))
+        src = (be / "mt5_autotrade.py").read_text(encoding="utf-8")
+        res.append(_line('return "PAPER_ONLY"' in src and "def _entry_allowed" in src, "owner MT5 gate present"))
+        src = (be / "takion_trading.py").read_text(encoding="utf-8")
+        res.append(_line("paper_only.is_paper_only(symbol)" in src, "Takion gate present"))
+        if not a.skip_import:                    # imports user modules; no database query, no broker call
+            try:
+                from dotenv import load_dotenv
+                load_dotenv(be / ".env")
+            except Exception:
+                pass
+            import user_copy_service as CP
+            import user_symbol_map as SM
+            r1 = CP._broker_symbol("kit-check", "no-token", "HPE")
+            r2 = SM.save("kit-check", "HPE", "HPE", {"volume_min": 1, "volume_step": 1})
+            res.append(_line(r1 == (None, "PAPER_ONLY"), "user copy refuses HPE", str(r1)))
+            res.append(_line(r2.get("reason") == "PAPER_ONLY", "user mapping refuses HPE", r2.get("reason", "")))
+    except Exception as e:  # noqa: BLE001
+        res.append(_line(False, "import check", "%s: %s" % (type(e).__name__, e)))
+    tick_dir = Path(a.app_root) / "score_ticks"
+    files = sorted(tick_dir.glob("*.jsonl")) if tick_dir.is_dir() else []
+    if files:
+        age = (dt.datetime.now() - dt.datetime.fromtimestamp(files[-1].stat().st_mtime)).total_seconds() / 60
+        print("INFO  paper book score log newest file %s, %.0f min old (fresh only while the market is open)" % (files[-1].name, age))
+    else:
+        print("INFO  no score_ticks folder here (a local copy) - check on the VPS")
+    if not a.skip_service:
+        try:
+            out = subprocess.run(["sc", "query", SERVICE], capture_output=True, text=True, timeout=20).stdout
+            res.append(_line("RUNNING" in out, "service " + SERVICE, "RUNNING" if "RUNNING" in out else out.strip()[:80]))
+        except Exception as e:  # noqa: BLE001
+            res.append(_line(False, "service " + SERVICE, str(e)))
+    ok = all(res)
+    print("POSTCHECK:", "ALL PASS" if ok else "FAILED")
+    return ok
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mode", choices=["precheck", "postcheck", "install", "rollback", "template"])
+    ap.add_argument("--app-root", default=os.getcwd())
+    ap.add_argument("--approval"); ap.add_argument("--backup")
+    ap.add_argument("--now-vps"); ap.add_argument("--now-et")
+    ap.add_argument("--skip-import", action="store_true"); ap.add_argument("--skip-service", action="store_true")
+    a = ap.parse_args(argv)
+    if a.mode == "template":
+        print(APPROVAL_TEMPLATE); return 0
+    if a.mode == "precheck":
+        return 0 if precheck(a) else 3
+    if a.mode == "postcheck":
+        return 0 if postcheck(a) else 3
+    if a.mode == "install":
+        return install(a)
+    return rollback(a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

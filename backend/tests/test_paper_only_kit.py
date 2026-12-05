@@ -1,0 +1,108 @@
+"""The prepared paper-only install kit (deploy/paper_only/paper_only_kit.py) against a FAKE app folder in a temp dir:
+PreCheck, the approval gate, install, PostCheck and rollback. No VPS, no service, no network, no database."""
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+KIT = ROOT / "deploy" / "paper_only" / "paper_only_kit.py"
+OK = ["--now-vps", "2026-12-05T20:50:00", "--now-et", "2026-12-05T14:50:00"]          # a Saturday
+
+
+def _kit():
+    spec = importlib.util.spec_from_file_location("paper_only_kit", KIT)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def _git(path):
+    r = subprocess.run(["git", "show", "5278ef0^:" + path], cwd=ROOT, capture_output=True)
+    if r.returncode:
+        pytest.skip("parent commit not available")
+    return r.stdout
+
+
+@pytest.fixture
+def vps(tmp_path):
+    k = _kit()
+    be = tmp_path / "backend"
+    be.mkdir()
+    for n, (post, pre) in k.FILES.items():
+        if pre:
+            (be / n).write_bytes(_git("backend/" + n))
+    for n in k.BASELINE:
+        (be / n).write_bytes((ROOT / "backend" / n).read_bytes())
+    return k, tmp_path
+
+
+def _args(root, *extra, **kw):
+    return ["--app-root", str(root), *extra]
+
+
+def test_precheck_passes_on_the_baseline_in_the_install_window(vps, capsys):
+    k, root = vps
+    assert k.main(["precheck", *_args(root), *OK]) == 0
+    assert "ALL PASS" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("vps_t,et_t,why", [
+    ("2026-12-05T20:20:00", "2026-12-05T14:20:00", "collector"),
+    ("2026-12-05T23:40:00", "2026-12-05T17:40:00", "LIVE trigger"),
+    ("2026-12-04T17:10:00", "2026-12-04T11:10:00", "market hours"),
+])
+def test_precheck_stops_in_the_forbidden_windows(vps, capsys, vps_t, et_t, why):
+    k, root = vps
+    assert k.main(["precheck", *_args(root), "--now-vps", vps_t, "--now-et", et_t]) == 3
+    assert why in capsys.readouterr().out
+
+
+def test_precheck_stops_on_a_lock_and_never_deletes_it(vps):
+    k, root = vps
+    (root / "collection.lock").write_text("held", encoding="utf-8")
+    assert k.main(["precheck", *_args(root), *OK]) == 3
+    assert (root / "collection.lock").read_text(encoding="utf-8") == "held"
+
+
+def test_precheck_stops_on_an_unknown_vps_file_and_a_changed_paper_book_file(vps):
+    k, root = vps
+    (root / "backend" / "user_copy_service.py").write_text("# hand edited", encoding="utf-8")
+    assert k.main(["precheck", *_args(root), *OK]) == 3
+    (root / "backend" / "user_copy_service.py").write_bytes(_git("backend/user_copy_service.py"))
+    (root / "backend" / "demo_trade_service.py").write_text("# changed", encoding="utf-8")
+    assert k.main(["precheck", *_args(root), *OK]) == 3
+
+
+def test_install_needs_the_full_approval_sentence_and_says_no_universe(vps):
+    k, root = vps
+    before = {n: (root / "backend" / n).read_bytes() for n in k.FILES if (root / "backend" / n).exists()}
+    tmpl = k.APPROVAL_TEMPLATE
+    assert k.main(["install", *_args(root), *OK, "--approval", "yes install it"]) == 3
+    no_files = "I approve installing commit 5278ef0 on 2026-12-05. Universe change included: NO."
+    assert k.main(["install", *_args(root), *OK, "--approval", no_files]) == 3
+    yes_universe = tmpl.replace("<YYYY-MM-DD>", "2026-12-05").replace("<NO|YES>", "YES")
+    assert k.main(["install", *_args(root), *OK, "--approval", yes_universe]) == 3
+    assert {n: (root / "backend" / n).read_bytes() for n in before} == before and not (root / "backend" / "paper_only.py").exists()
+
+
+def test_install_postcheck_and_rollback_round_trip(vps, capsys):
+    k, root = vps
+    ok = k.APPROVAL_TEMPLATE.replace("<YYYY-MM-DD>", "2026-12-05").replace("<NO|YES>", "NO")
+    assert k.main(["install", *_args(root), *OK, "--approval", ok]) == 0
+    assert all(k.sha(root / "backend" / n) == k.FILES[n][0] for n in k.FILES)
+    backups = list(root.glob("_backup_x1_*"))
+    assert len(backups) == 1 and (backups[0] / "HASHES_BEFORE.txt").is_file()
+    assert k.main(["postcheck", *_args(root), "--skip-import", "--skip-service"]) == 0
+    assert k.main(["rollback", *_args(root), "--backup", str(backups[0])]) == 0
+    assert all(k.sha(root / "backend" / n) == (pre or "MISSING") for n, (post, pre) in k.FILES.items())
+    assert "NOT RESTARTED" in capsys.readouterr().out
+
+
+def test_the_kit_payload_is_exactly_the_committed_files():
+    k = _kit()
+    for n, (post, pre) in k.FILES.items():
+        assert k.sha(k.PAYLOAD / n) == post == k.sha(ROOT / "backend" / n), n
