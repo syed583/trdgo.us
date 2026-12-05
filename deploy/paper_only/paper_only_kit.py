@@ -46,6 +46,15 @@ COLLECTOR_MINUTES = (5, 35)
 LIVE_TRIGGERS = ((5, 45), (11, 45), (14, 35), (23, 45))
 TRIGGER_MARGIN_MIN = 10
 SERVICE = "USStockReader"
+# NYSE calendar, 2026 and 2027 only (same dates as backend/market_calendar.py, pinned by a test). A weekday holiday is a
+# closed market; an early-close day closes at 13:00. A date outside these years is refused (fail closed).
+CALENDAR_YEARS = (2026, 2027)
+NYSE_HOLIDAYS = {"2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25", "2026-06-19", "2026-07-03",
+                 "2026-09-07", "2026-11-26", "2026-12-25",
+                 "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31", "2027-06-18", "2027-07-05",
+                 "2027-09-06", "2027-11-25", "2027-12-24"}
+NYSE_EARLY_CLOSES = {"2026-11-27", "2026-12-24", "2027-11-26"}
+
 
 APPROVAL_TEMPLATE = ("I approve installing commit 5278ef0 on the VPS on <YYYY-MM-DD>, with exactly these files: "
                      + ", ".join("backend/" + n for n in FILES)
@@ -73,8 +82,14 @@ def window_problems(now_vps: dt.datetime, now_et) -> list:
             why.append("within %d minutes of the LIVE trigger %02d:%02d VPS" % (TRIGGER_MARGIN_MIN, h, m))
     if now_et is None:
         why.append("New York time unavailable: cannot prove the market is closed")
-    elif now_et.weekday() < 5 and 9 * 60 + 25 <= now_et.hour * 60 + now_et.minute < 16 * 60 + 5:
-        why.append("market hours (New York %s)" % now_et.strftime("%a %H:%M"))
+    elif now_et.year not in CALENDAR_YEARS:
+        why.append("market calendar covers %s only; New York date %s is outside it, cannot prove the market is closed"
+                   % (" and ".join(map(str, CALENDAR_YEARS)), now_et.date()))
+    elif now_et.weekday() < 5 and now_et.date().isoformat() not in NYSE_HOLIDAYS:
+        close = (13 if now_et.date().isoformat() in NYSE_EARLY_CLOSES else 16) * 60 + 5     # 5 minutes after the bell
+        if 9 * 60 + 25 <= now_et.hour * 60 + now_et.minute < close:
+            why.append("market hours (New York %s%s)" % (now_et.strftime("%a %H:%M"),
+                       ", early close 13:00" if now_et.date().isoformat() in NYSE_EARLY_CLOSES else ""))
     return why
 
 

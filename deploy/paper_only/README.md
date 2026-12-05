@@ -59,7 +59,7 @@ PRECHECK: ALL PASS
 ```
 Any FAIL line ends with `PRECHECK: STOP - do not install` and exit code 3. FAIL causes: a hash that is neither the
 baseline nor the installed one (`UNKNOWN VERSION`), a `*.lock` file (named, never deleted), VPS minute 5 to 35, within
-10 minutes of 05:45, 11:45, 14:35 or 23:45, New York market hours (Mon to Fri 09:25 to 16:05), or New York time unknown.
+10 minutes of 05:45, 11:45, 14:35 or 23:45, New York market hours (a trading day, 09:25 to 5 minutes after the close: 16:05, or 13:05 on an early-close day; NYSE holidays count as closed; the table covers 2026 and 2027 only and a date outside it is refused), or New York time unknown.
 The five install-slot checks use the VPS clock (Dubai minus 3 hours, New York plus 6).
 
 Approval sentence (template, printed by `... template`), to be filled in by the owner:
@@ -107,6 +107,6 @@ Run against a fake app folder built from the parent commit's files plus the four
 slot: ALL PASS (output above, 14 lines). In the collector slot, near a trigger, in market hours, with a lock, with a
 hand-edited file and with a changed paper-book file: STOP, nothing written, the lock untouched. Install with a wrong or
 partial sentence, or with "Universe change included: YES": refused, nothing written. Approved install on the fake folder:
-backup written, 6 of 6 hashes match; rollback restores all six. These are the 14 tests in
+backup written, 6 of 6 hashes match; rollback restores all six. These are the 23 tests in
 `backend/tests/test_paper_only_kit.py`. Against the local repository copy (which already holds the new files) PreCheck
 reads `ALREADY INSTALLED` for the six files and runs without errors.

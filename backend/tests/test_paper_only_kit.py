@@ -141,6 +141,40 @@ def test_rollback_follows_the_same_install_windows(vps, vps_t, et_t):
     assert {n: k.sha(root / "backend" / n) for n in k.FILES} == state, "nothing changed"
 
 
+def test_the_kit_calendar_equals_the_backend_calendar():
+    import datetime as dt
+    import market_calendar as mc
+    k = _kit()
+    hol, early = set(), set()
+    for y in k.CALENDAR_YEARS:
+        d = dt.date(y, 1, 1)
+        while d.year == y:
+            if d.weekday() < 5 and not mc.is_trading_day(d):
+                hol.add(d.isoformat())
+            if mc.is_trading_day(d) and mc.is_early_close(d):
+                early.add(d.isoformat())
+            d += dt.timedelta(days=1)
+    assert hol == k.NYSE_HOLIDAYS and early == k.NYSE_EARLY_CLOSES
+
+
+@pytest.mark.parametrize("et,blocked", [
+    ("2026-11-26T11:00:00", False),     # Thanksgiving: closed all day, so an install slot
+    ("2026-12-25T11:00:00", False),     # Christmas
+    ("2026-11-27T11:00:00", True),      # early-close day, before 13:00
+    ("2026-11-27T13:10:00", False),     # early-close day, after 13:05: closed
+    ("2026-11-27T12:59:00", True),
+    ("2026-12-04T15:30:00", True),      # an ordinary Friday afternoon
+    ("2026-12-04T16:10:00", False),
+    ("2028-03-01T11:00:00", True),      # outside the calendar: refused, never assumed closed
+])
+def test_market_hours_know_holidays_and_early_closes(et, blocked):
+    import datetime as dt
+    k = _kit()
+    why = [w for w in k.window_problems(dt.datetime(2026, 12, 5, 20, 50), dt.datetime.fromisoformat(et))
+           if "market" in w]
+    assert bool(why) is blocked, why
+
+
 def test_the_kit_payload_is_exactly_the_committed_files():
     k = _kit()
     for n, (post, pre) in k.FILES.items():
