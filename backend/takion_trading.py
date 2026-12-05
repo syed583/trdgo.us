@@ -20,6 +20,7 @@ from types import SimpleNamespace
 from typing import Optional
 
 import demo_trade_service as dts
+import paper_only
 import takion_connect as connect
 import takion_core as core
 import takion_sender as sender
@@ -157,6 +158,8 @@ def enter(username: str, event: dict, now: datetime) -> str:
         why = entry_blockers(username, now)
         if why:
             return skip("; ".join(why))
+        if paper_only.is_paper_only(symbol):
+            return skip(paper_only.skip_note(symbol, "Takion entry"))
         takion_symbol = connect.symbol_map().get(symbol)
         if not takion_symbol:
             return skip("%s has no Takion mapping" % symbol)

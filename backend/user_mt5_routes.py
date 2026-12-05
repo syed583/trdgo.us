@@ -174,6 +174,9 @@ def map_symbol(request: Request, payload: dict = Body(...)) -> dict:
     bsym = str(payload.get("broker_symbol") or "").strip()
     if not sym or not bsym:
         return {"ok": False, "reason": "BAD_INPUT", "detail": "choose a stock and a symbol at your broker"}
+    import paper_only
+    if paper_only.is_paper_only(sym):                       # before any call to the user's broker
+        return {"ok": False, "reason": "PAPER_ONLY", "detail": paper_only.skip_note(sym, "user symbol mapping")}
     checked = svc.verify_symbol(me, bsym)
     if not checked.get("ok"):
         return checked

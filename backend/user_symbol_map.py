@@ -101,6 +101,9 @@ def save(username: str, symbol: str, broker_symbol: str, info: Optional[dict] = 
     bsym = (broker_symbol or "").strip()
     if not sym or not bsym:
         return {"ok": False, "reason": "BAD_INPUT", "detail": "a symbol and a broker symbol are both needed"}
+    import paper_only
+    if paper_only.is_paper_only(sym):
+        return {"ok": False, "reason": "PAPER_ONLY", "detail": paper_only.skip_note(sym, "user symbol mapping")}
     info = info or {}
     if info.get("volume_min") is None or info.get("volume_step") is None:
         return {"ok": False, "reason": "NO_VOLUME_RULES",

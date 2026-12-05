@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import mt5_bridge as B
+import paper_only as _paper_only
 
 _log = logging.getLogger("mt5")
 try:
@@ -488,7 +489,7 @@ def _software_symbols_uncached() -> list:
             s.close()
     except Exception:  # noqa: BLE001
         pass
-    return sorted(syms)
+    return sorted(s for s in syms if not _paper_only.is_paper_only(s))      # paper-only names are never offered for mapping
 
 
 # Symbols the operator ruled out for this broker (2026-11-11: "not on this broker / LP ... must stay UNMAPPED. Do not force-map
@@ -782,6 +783,9 @@ def _entry_allowed(ev: dict) -> Optional[str]:
         return "MARGIN_MODE_NETTING"
     if is_excluded(ev["symbol"]):
         return "EXCLUDED"
+    if _paper_only.is_paper_only(ev["symbol"]):
+        _paper_only.skip_note(ev["symbol"], "owner MT5 entry")
+        return "PAPER_ONLY"
     if not mapped(ev["symbol"]):
         return "UNMAPPED"
     if len(_positions()["open"]) >= int(mt5_settings()["max_open_positions"]):

@@ -40,6 +40,7 @@ import mt5_autotrade as AT
 import mt5_bridge as bridge
 import user_mt5_service as usvc
 import user_mt5_store as store
+import paper_only
 import user_symbol_map as symmap
 
 _log = logging.getLogger("user_copy")
@@ -309,6 +310,10 @@ def _broker_symbol(username: str, token: str, sym: str) -> tuple:
     Unmapped is not a failure: the signal still shows on screen for everyone, and the order is skipped with a
     reason the user can see and act on from My Broker.
     """
+    if paper_only.is_paper_only(sym):
+        # a mapping saved before the symbol became paper-only must not trade either
+        paper_only.skip_note(sym, "user copy (%s)" % username)
+        return None, "PAPER_ONLY"
     row = symmap.get(username, sym)
     if not row:
         return None, "NOT_MAPPED"
@@ -578,6 +583,9 @@ def _open_for(u: dict, ev: dict) -> dict:
         return {"ok": False, "reason": why.split(":")[0]}
 
     bsym, info = _broker_symbol(name, token, sym)
+    if not bsym and info == "PAPER_ONLY":
+        _safe_log(name, "SKIPPED", reason=paper_only.skip_note(sym, "user copy"), **common)
+        return {"ok": False, "reason": "PAPER_ONLY"}
     if not bsym:
         _safe_log(name, "SKIPPED", reason="NOT_MAPPED: map %s to your broker's symbol on My Broker to trade it"
                   % sym, **common)
