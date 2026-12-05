@@ -136,6 +136,23 @@ def precheck(a, quiet=False) -> bool:
     return ok
 
 
+def _restore(bdir: Path, be: Path) -> list:
+    """Put the five baseline files back from a backup folder, remove the one file this kit created and any half-written
+    *.new copy of ours, then return the names whose hash is not the baseline. Never touches a lock or a service."""
+    for n, (post, pre) in FILES.items():
+        try:
+            (be / (n + ".new")).unlink(missing_ok=True)
+        except OSError:
+            pass
+        if pre and (bdir / "backend" / n).is_file():
+            shutil.copy2(bdir / "backend" / n, be / n)
+    for n, (post, pre) in FILES.items():
+        if pre is None and (be / n).is_file():
+            (be / n).unlink()                     # the one file this kit created, removed only after the restores
+    return [n for n, (post, pre) in FILES.items()
+            if (sha(be / n) if pre else ("MISSING" if not (be / n).exists() else "x")) != (pre or "MISSING")]
+
+
 def install(a) -> int:
     need = [COMMIT, *("backend/" + n for n in FILES)]
     s = a.approval or ""
@@ -163,14 +180,29 @@ def install(a) -> int:
         lines.append("%s  %s" % (sha(be / n), n))
     (bdir / "HASHES_BEFORE.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("backup :", bdir)
-    for n in FILES:
-        tmp = be / (n + ".new")
-        shutil.copy2(PAYLOAD / n, tmp)
-        os.replace(tmp, be / n)
-    bad = [n for n in FILES if sha(be / n) != FILES[n][0]]
-    print("installed:", "OK 6 of 6 match" if not bad else "MISMATCH %s - run rollback" % bad)
+    problem = None
+    try:
+        for n in FILES:
+            tmp = be / (n + ".new")
+            shutil.copy2(PAYLOAD / n, tmp)
+            os.replace(tmp, be / n)
+        bad = [n for n in FILES if sha(be / n) != FILES[n][0]]
+        if bad:
+            problem = "hash mismatch after copying: %s" % bad
+    except Exception as e:  # noqa: BLE001
+        problem = "%s: %s" % (type(e).__name__, e)
+    if problem:
+        # Automatic restore. It runs even if a lock has appeared since the PreCheck: this run wrote the files, and a
+        # mixed old/new set (new files importing a missing paper_only.py) is worse than any lock. Nothing else is touched.
+        print("INSTALL FAILED (%s). Restoring the backup now." % problem)
+        left = _restore(bdir, be)
+        print("restore:", "OK, all six files are back at the baseline" if not left else
+              "INCOMPLETE %s - run rollback --backup %s" % (left, bdir))
+        print("NOT RESTARTED. Nothing was loaded.")
+        return 3
+    print("installed: OK 6 of 6 match")
     print("NOT RESTARTED. The running service still holds the old code until it is restarted by the owner.")
-    return 0 if not bad else 3
+    return 0
 
 
 def rollback(a) -> int:
@@ -190,12 +222,7 @@ def rollback(a) -> int:
     wrong = [n for n in need if sha(bdir / "backend" / n) != FILES[n][1]]
     if wrong:
         print("REFUSED: backup files differ from the baseline hashes: %s. Nothing was changed." % wrong); return 3
-    for n in need:
-        shutil.copy2(bdir / "backend" / n, be / n)
-    for n, (post, pre) in FILES.items():
-        if pre is None and (be / n).is_file():
-            (be / n).unlink()                     # the one file this kit created, removed only after the restores
-    bad = [n for n, (post, pre) in FILES.items() if (sha(be / n) if pre else ("MISSING" if not (be / n).exists() else "x")) != (pre or "MISSING")]
+    bad = _restore(bdir, be)
     print("rollback:", "OK all six match the baseline" if not bad else "MISMATCH %s" % bad)
     print("NOT RESTARTED. Restart the service yourself to load the old code.")
     return 0 if not bad else 3

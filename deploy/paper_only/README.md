@@ -74,7 +74,8 @@ Install (only after approval; the owner runs it, it does not restart anything):
 backend\.venv\Scripts\python.exe deploy\paper_only\paper_only_kit.py install --approval "<the filled sentence>"
 ```
 Expected: `PRECHECK: ALL PASS`, `backup : C:\apps\us-stock-reader\_backup_x1_<stamp>`, `installed: OK 6 of 6 match`,
-`NOT RESTARTED. The running service still holds the old code until it is restarted by the owner.` Order afterwards:
+`NOT RESTARTED. The running service still holds the old code until it is restarted by the owner.`
+If a copy fails or a hash does not match afterwards, `install` restores the backup by itself (even if a lock appeared in the meantime; the lock is never touched), prints `INSTALL FAILED (<reason>). Restoring the backup now.` then `restore: OK, all six files are back at the baseline`, `NOT RESTARTED. Nothing was loaded.`, exit code 3. If the restore itself is incomplete it names the files and the `rollback --backup <folder>` command to run. Order afterwards:
 restart the service (owner, outside the lock, collector and trigger windows, market closed), then PostCheck.
 
 PostCheck (read-only, after the restart):
@@ -107,6 +108,6 @@ Run against a fake app folder built from the parent commit's files plus the four
 slot: ALL PASS (output above, 14 lines). In the collector slot, near a trigger, in market hours, with a lock, with a
 hand-edited file and with a changed paper-book file: STOP, nothing written, the lock untouched. Install with a wrong or
 partial sentence, or with "Universe change included: YES": refused, nothing written. Approved install on the fake folder:
-backup written, 6 of 6 hashes match; rollback restores all six. These are the 23 tests in
+backup written, 6 of 6 hashes match; rollback restores all six. These are the 26 tests in
 `backend/tests/test_paper_only_kit.py`. Against the local repository copy (which already holds the new files) PreCheck
 reads `ALREADY INSTALLED` for the six files and runs without errors.

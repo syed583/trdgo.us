@@ -141,6 +141,59 @@ def test_rollback_follows_the_same_install_windows(vps, vps_t, et_t):
     assert {n: k.sha(root / "backend" / n) for n in k.FILES} == state, "nothing changed"
 
 
+def _approval(k):
+    return k.APPROVAL_TEMPLATE.replace("<YYYY-MM-DD>", "2026-12-05").replace("<NO|YES>", "NO")
+
+
+def test_a_failure_halfway_restores_the_baseline_automatically(vps, monkeypatch, capsys):
+    k, root = vps
+    calls = {"n": 0}
+    real = k.os.replace
+
+    def flaky(src, dst):
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise OSError("disk full")
+        return real(src, dst)
+    monkeypatch.setattr(k.os, "replace", flaky)
+    assert k.main(["install", *_args(root), *OK, "--approval", _approval(k)]) == 3
+    out = capsys.readouterr().out
+    assert "INSTALL FAILED" in out and "all six files are back at the baseline" in out and "NOT RESTARTED" in out
+    assert all(k.sha(root / "backend" / n) == (pre or "MISSING") for n, (post, pre) in k.FILES.items())
+    assert not list((root / "backend").glob("*.new")), "no half-written copy left"
+    assert list(root.glob("_backup_x1_*")), "the backup stays for the record"
+
+
+def test_a_hash_mismatch_after_copying_also_restores(vps, monkeypatch, capsys):
+    k, root = vps
+    real = k.shutil.copy2
+
+    def corrupt(src, dst, *a, **kw):
+        out = real(src, dst, *a, **kw)
+        if str(dst).endswith("user_copy_service.py.new"):
+            Path(dst).write_text("# corrupted in transit", encoding="utf-8")
+        return out
+    monkeypatch.setattr(k.shutil, "copy2", corrupt)
+    assert k.main(["install", *_args(root), *OK, "--approval", _approval(k)]) == 3
+    assert "hash mismatch after copying" in capsys.readouterr().out
+    assert all(k.sha(root / "backend" / n) == (pre or "MISSING") for n, (post, pre) in k.FILES.items())
+
+
+def test_a_lock_appearing_mid_install_does_not_stop_the_restore_and_is_not_deleted(vps, monkeypatch):
+    k, root = vps
+    real = k.os.replace
+
+    def flaky(src, dst):
+        if str(dst).endswith("takion_trading.py"):
+            (root / "collection.lock").write_text("held", encoding="utf-8")
+            raise OSError("boom")
+        return real(src, dst)
+    monkeypatch.setattr(k.os, "replace", flaky)
+    assert k.main(["install", *_args(root), *OK, "--approval", _approval(k)]) == 3
+    assert all(k.sha(root / "backend" / n) == (pre or "MISSING") for n, (post, pre) in k.FILES.items())
+    assert (root / "collection.lock").read_text(encoding="utf-8") == "held"
+
+
 def test_the_kit_calendar_equals_the_backend_calendar():
     import datetime as dt
     import market_calendar as mc
