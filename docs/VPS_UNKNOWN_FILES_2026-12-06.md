@@ -1,8 +1,17 @@
 # The two VPS files the paper-only PreCheck did not recognise (2026-12-06)
 
-STATUS: **PARTIAL.** The repository evidence is complete; the VPS facts for `takion_trading.py` and the full hashes are
-still to be read (read-only command given to the owner). Nothing was changed on the VPS. Nothing was installed,
-restarted or pushed.
+STATUS: **COMPLETE (evidence).** The owner's read-only VPS output of 2026-12-06 confirms both findings below. Nothing was
+changed on the VPS. Nothing was installed, restarted or pushed. The recommendation (section 7) awaits the owner's yes.
+
+## 0. VPS facts (read-only, pasted by the owner)
+
+| File | On the VPS |
+|---|---|
+| user_mt5_routes.py | SHA-256 `e527a15d2f3c2491db900ab4dfd54b15961e8260eae592967e5b30b12e5636d0`, 12,642 bytes, modified 2026-11-26 09:05:50 |
+| takion_trading.py | **DOES NOT EXIST** |
+| mt5_audit_report.py | **DOES NOT EXIST** |
+| other `takion*.py` in backend | none |
+| main.py mentions of "takion" | 0 |
 
 ## 1. What the PreCheck said (pasted by the owner, 2026-12-06 12:47 VPS)
 
@@ -18,8 +27,8 @@ restarted or pushed.
 
 | File | VPS hash | Matching commit |
 |---|---|---|
-| user_mt5_routes.py | `e527a15d2f3c…` (12 characters known; the full hash has not been read) | **af49ac26** (2026-11-26, "V: plain-language reasons for the user, no supplier name on the page; My Broker stylesheet back on theme"). It is on `release/kit-n` and `origin/release/kit-n`. The match is on a 12-hex-digit prefix (48 bits): practically certain, not proven until the full hash is read |
-| takion_trading.py | not printed | cannot match; see below |
+| user_mt5_routes.py | `e527a15d2f3c2491db900ab4dfd54b15961e8260eae592967e5b30b12e5636d0` | **af49ac26** (2026-11-26, "V: plain-language reasons for the user, no supplier name on the page; My Broker stylesheet back on theme"), on `release/kit-n` and `origin/release/kit-n`. **FULL SHA-256 AND SIZE (12,642 bytes) MATCH** |
+| takion_trading.py | file does not exist | nothing to match; the PreCheck's `UNKNOWN VERSION` was the kit treating a missing file as unknown |
 
 `takion_trading.py` exists in git only on `feature/takion-monitor`: first commit a8ebbcbb (2026-11-28), then 64db9b41
 (2026-11-28), 55ec2f8d (2026-11-28; this is the kit's "baseline" `b94ef7b9…`), then 5278ef0 (the paper-only commit).
@@ -41,16 +50,14 @@ files had not changed between the VPS line and the branch). For two it did:
 
 - user_mt5_routes.py: VPS file (= af49ac26) against the kit's baseline (66318735): **+7 lines, -0**: a small addition, not
   a rewrite. It is the VPS that is behind the kit, not a hand edit on the VPS. Patch: `docs/vps_diff_user_mt5_routes.patch`.
-- takion_trading.py: **no diff can be made** until the VPS reading says whether the file exists. If it is absent there is
-  nothing to diff. If it exists with a hash that equals none of a8ebbcbb (`3d21f1553c43`), 64db9b41 (`446b22389ede`),
-  55ec2f8d (`b94ef7b9cd23`) or 5278ef0 (`25e2cd3879c8`), the file must be copied off the VPS (a read) and diffed here.
-  No `docs/vps_diff_takion_trading.patch` was written, because writing one without the evidence would be a guess.
+- takion_trading.py: **the file does not exist on the VPS**, so there is nothing to diff and no
+  `docs/vps_diff_takion_trading.patch` was written.
 
 ## 5. Hand-edit check
 
-- user_mt5_routes.py: nothing to check: the VPS file is a committed version, so there is no line that is not already in
-  git history (subject to the prefix caveat above).
-- takion_trading.py: not checkable yet.
+- user_mt5_routes.py: nothing to check: the VPS file is byte-for-byte a committed version (full hash and size), so it
+  has no hand edit; there is no unfamiliar line, secret placeholder, debug line or path.
+- takion_trading.py: absent: nothing to check.
 No secret value appears in anything here.
 
 ## 6. What each change would do, and risk (installing the kit as it stands)
@@ -74,10 +81,5 @@ No secret value appears in anything here.
     guard stays in the repository for the day Takion is deployed). The kit's payload then has 5 files.
   - Re-run the test suite, re-hash the kit, and give the new hashes for the owner to confirm. The early-close kit, which
     is pinned to the same user_mt5_routes.py baseline, must be re-pinned the same way.
-- What I need from the owner: (1) the read-only VPS output requested below; (2) a yes to "rebuild both kits from the VPS
-  line, without takion_trading.py and without the `/report` route". Nothing is installed on the strength of this report.
-
-## 8. VPS facts still needed (read-only; the command was given to the owner)
-
-Full SHA-256, size and last-modified time of `takion_trading.py` and `user_mt5_routes.py` (or "does not exist"); which
-`takion*.py` files and `mt5_audit_report.py` exist in `backend`; how many times `main.py` mentions `takion`.
+- What I need from the owner: a yes to "rebuild both kits from the VPS line, without takion_trading.py and without the
+  `/report` route". The VPS facts are now known. Nothing is installed on the strength of this report.
