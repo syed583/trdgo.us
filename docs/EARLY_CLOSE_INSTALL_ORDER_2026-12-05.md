@@ -1,5 +1,10 @@
 # Install order for the paper-only kit (5278ef0) and the early-close sweep fix (c8e52ea)
 
+> **Update 2026-12-07:** both kits were re-pinned to the VPS release line af49ac26 (see `docs/VPS_UNKNOWN_FILES_2026-12-06.md`).
+> The recommendation (Option A) and the install logic below are unchanged, but the hash table below is the OLD one.
+> The current hashes are in `deploy/paper_only/README.md` and `deploy/early_close/README.md`; `takion_trading.py` is no longer
+> in either kit.
+
 PREPARATION ONLY. Nothing was installed, restarted, pushed or changed on the VPS. Neither kit has been approved.
 
 ## The problem

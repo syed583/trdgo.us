@@ -1,6 +1,6 @@
-"""PREPARED, NOT INSTALLED. Install kit for commit c8e52ea (the end-of-day MT5 sweep follows early-close days: 12:45-12:58 New
+"""PREPARED, NOT INSTALLED. Install kit for the early-close sweep fix (the end-of-day MT5 sweep follows early-close days: 12:45-12:58 New
 York on a 13:00 close, for the owner's engine and for every copy-trading user). It installs AFTER the paper-only kit
-(commit 5278ef0) and refuses to run before it. Run on the VPS from C:\\apps\\us-stock-reader with the backend venv python:
+(kit paper-only-af49ac26) and refuses to run before it. Run on the VPS from C:\\apps\\us-stock-reader with the backend venv python:
 
     python deploy\\early_close\\early_close_kit.py precheck          read-only
     python deploy\\early_close\\early_close_kit.py postcheck         read-only (after an install AND a restart)
@@ -8,7 +8,7 @@ York on a 13:00 close, for the owner's engine and for every copy-trading user). 
     python deploy\\early_close\\early_close_kit.py install --approval "<filled sentence>"
     python deploy\\early_close\\early_close_kit.py rollback --backup <_backup_y1_... folder>
 
-It never restarts a service, never deletes a lock file, never calls MT5, Takion, a provider or the database. Exit codes:
+It never restarts a service, never deletes a lock file, never calls MT5, a broker, a provider or the database. Exit codes:
 0 OK, 3 refused / check failed.
 """
 from __future__ import annotations
@@ -22,29 +22,28 @@ import subprocess
 import sys
 from pathlib import Path
 
-COMMIT = "c8e52ea"
-PAPER_ONLY_COMMIT = "5278ef0"
+COMMIT = "early-close-af49ac26"
+PAPER_ONLY_COMMIT = "paper-only-af49ac26"
 KIT_DIR = Path(__file__).resolve().parent
 PAYLOAD = KIT_DIR / "payload"
 
-# name -> (sha256 AFTER install = payload at c8e52ea, sha256 BEFORE = the file as the paper-only kit (5278ef0) leaves it)
+# name -> (sha256 AFTER install = payload, sha256 BEFORE = the file as the paper-only kit leaves it)
 FILES = {
     "mt5_autotrade.py":     ("9e3de33d10ff387aaadd71152616797635ff4474bb9e532f4c8e90e7f5ffafd6", "4b09d028f461c910ab66050081691f89d1acdaedb6d461b110ce9d951059c375"),
     "user_copy_service.py": ("0349e8a2c633bba6bef102706b4a1775c403d6b34b06895452e9d3bd94babbbe", "9a776a5a81d344c37e0c3784fed1007aaa4bc5ba6f7402c0c7bab61a79af08d6"),
-    "user_mt5_routes.py":   ("e3347b6dcc21bd871bce4358102b5922fba45bf258ba72fd89386512984dc076", "50d64ca13645a80f4d6bced6ced7c6987afa32244a2d2469d6cc62f35caa244d"),
+    "user_mt5_routes.py":   ("b0f7b59d9de472e342a61a57346a90a0963895f642ce4a3eccb233429e5fe1d2", "04cd1fb37fa66af5eb685d82e84af213a8ccc5a351f6aff26b1d4612ae494af8"),
 }
-# The other three files of the paper-only kit: this kit does not touch them but needs them installed.
+# The other files of the paper-only kit: this kit does not touch them but needs them installed.
 PREREQ = {
-    "paper_only.py": "444489808b3a4fb57258df592fc62bdc06f41899c2f480a0c40e9c9876bc58a7",
-    "takion_trading.py": "25e2cd3879c82ce2bb31108a2a53cf2cd2eec4adbc3db61d5a66ae74dd485aec",
+    "paper_only.py": "4252096ce48f3d511c5b04b9dcce63113856493866b7f4b81cad6e5865dc481f",
     "user_symbol_map.py": "a31321293456ca97a5c825ff97c31b173dc3bf4161566e2856f0eca9e3d1ad32",
 }
-# What the VPS files were before the paper-only kit (docs/EARLY_CLOSE_INSTALL_ORDER_2026-12-05.md): seeing one of these means
+# What the VPS files are today = the release line af49ac26, before the paper-only kit: seeing one of these means
 # "install the paper-only kit first".
 PRE_PAPER_ONLY = {
     "mt5_autotrade.py": "f4b45345567bdf77fe9c7acf33b43f36a751e8b03e5dcc1a84da0e463dab2878",
     "user_copy_service.py": "168f20763bde632495571347972a1a2b35def68d617a2e238529c7b38af2321b",
-    "user_mt5_routes.py": "3b8882997e6f57fe1782219bdee811f1861ed509f14a7915a7a554824241c47a",
+    "user_mt5_routes.py": "e527a15d2f3c2491db900ab4dfd54b15961e8260eae592967e5b30b12e5636d0",
 }
 # docs/LIVE_BASELINE_2026-12-05.md: the four paper-book files. This install must not change them.
 BASELINE = {
@@ -74,8 +73,9 @@ NYSE_EARLY_CLOSES = {"2026-11-27", "2026-12-24", "2027-11-26", "2028-07-03", "20
                      "2029-12-24"}
 
 
-APPROVAL_TEMPLATE = ("I approve installing commit c8e52ea on the VPS on <YYYY-MM-DD>, after the paper-only kit (commit 5278ef0) "
-                     "is installed, with exactly these files: " + ", ".join("backend/" + n for n in FILES) + ". Signed: <name>.")
+APPROVAL_TEMPLATE = ("I approve installing the early-close sweep change (kit early-close-af49ac26) on the VPS on <YYYY-MM-DD>, "
+                     "after the paper-only kit (kit paper-only-af49ac26) is installed, with exactly these files: "
+                     + ", ".join("backend/" + n for n in FILES) + ". Signed: <name>.")
 
 
 def sha(p: Path) -> str:
@@ -264,8 +264,8 @@ def postcheck(a) -> bool:
     res.append(_line("AT.eod_window(now)" in src, "users' sweep uses eod_window"))
     src = (be / "user_mt5_routes.py").read_text(encoding="utf-8")
     res.append(_line("12:45 on early-close days" in src, "user notice mentions 12:45"))
-    sys.path.insert(0, str(be))
-    if not a.skip_import:                        # pure: reads the calendar only; no database query, no broker call
+    if not a.skip_import:
+        sys.path.insert(0, str(be))                        # pure: reads the calendar only; no database query, no broker call
         try:
             import paper_only
             res.append(_line(paper_only.is_paper_only("HPE") and not paper_only.is_paper_only("AAPL"), "paper_only set still enforced", "HPE refused, AAPL not"))

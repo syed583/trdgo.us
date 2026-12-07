@@ -1,5 +1,5 @@
 """The prepared early-close install kit (deploy/early_close/early_close_kit.py) against a FAKE app folder in a temp dir.
-It installs three files at commit c8e52ea over the paper-only kit's (5278ef0) versions and refuses to run before the
+It installs three files over the paper-only kit's versions (both pinned to the VPS release line af49ac26) and refuses to run before the
 paper-only kit. No VPS, no service, no network, no database."""
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ import datetime as dt
 import hashlib
 import importlib.util
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 KIT = ROOT / "deploy" / "early_close" / "early_close_kit.py"
+PAPER_ONLY_PAYLOAD = ROOT / "deploy" / "paper_only" / "payload"
 OK = ["--now-vps", "2026-12-05T20:50:00", "--now-et", "2026-12-05T14:50:00"]          # a Saturday
 
 
@@ -38,26 +40,70 @@ def _args(root, *extra):
     return ["--app-root", str(root), *extra]
 
 
+@pytest.fixture(autouse=True)
+def _no_import_leaks():
+    """The kits put the (fake) VPS backend folder on sys.path when they import for PostCheck. Restore sys.path and forget any
+    module loaded from a temp folder so later tests import the repository's own modules."""
+    saved, before = list(sys.path), set(sys.modules)
+    yield
+    sys.path[:] = saved
+    for name in set(sys.modules) - before:
+        f = str(getattr(sys.modules[name], "__file__", "") or "")
+        if "pytest-of" in f or "\Temp\\" in f or "/tmp/" in f:
+            sys.modules.pop(name, None)
+
+
 @pytest.fixture
 def vps(tmp_path):
-    """A VPS folder with the paper-only kit installed (5278ef0 files) and the four paper-book files at the baseline."""
+    """A VPS folder with the paper-only kit installed (its payload files) and the four paper-book files at the baseline."""
     k = _kit()
     be = tmp_path / "backend"
     be.mkdir()
     for n in list(k.FILES) + list(k.PREREQ):
-        (be / n).write_bytes(_git("5278ef0", "backend/" + n))
+        (be / n).write_bytes((PAPER_ONLY_PAYLOAD / n).read_bytes())
     for n in k.BASELINE:
         (be / n).write_bytes((ROOT / "backend" / n).read_bytes())
     return k, tmp_path
 
 
-def test_the_kit_payload_is_exactly_commit_c8e52ea():
+def _apply(base_bytes, patch_args, path, tmp_path):
+    patch = subprocess.run(["git", "diff", *patch_args, "--", path], cwd=ROOT, capture_output=True)
+    if patch.returncode:
+        pytest.skip("commits not available")
+    work = tmp_path / "derive"
+    (work / "backend").mkdir(parents=True, exist_ok=True)
+    (work / path).write_bytes(base_bytes)
+    (work / "p.patch").write_bytes(patch.stdout)
+    r = subprocess.run(["git", "apply", "p.patch"], cwd=work, capture_output=True)
+    assert r.returncode == 0, r.stderr
+    return (work / path).read_bytes().replace(b"\r\n", b"\n")      # git apply may write CRLF on Windows; the hunks are what matters
+
+
+def test_the_payload_is_the_paper_only_payload_plus_only_the_early_close_hunks(tmp_path):
     k = _kit()
     for n, (post, pre) in k.FILES.items():
-        assert k.sha(k.PAYLOAD / n) == post == hashlib.sha256(_git("c8e52ea", "backend/" + n)).hexdigest(), n
-        assert pre == hashlib.sha256(_git("5278ef0", "backend/" + n)).hexdigest(), "the before-hash is the paper-only version: " + n
+        base = (PAPER_ONLY_PAYLOAD / n).read_bytes()
+        assert hashlib.sha256(base).hexdigest() == pre, "the before-hash is the paper-only payload: " + n
+        derived = _apply(base, ["5278ef0", "c8e52ea"], "backend/" + n, tmp_path)
+        assert (k.PAYLOAD / n).read_bytes() == derived, n
+        assert k.sha(k.PAYLOAD / n) == post, n
     for n, h in k.PREREQ.items():
-        assert h == hashlib.sha256(_git("5278ef0", "backend/" + n)).hexdigest(), n
+        assert hashlib.sha256((PAPER_ONLY_PAYLOAD / n).read_bytes()).hexdigest() == h, n
+
+
+def test_the_vps_baseline_hashes_are_the_release_line_af49ac26():
+    k = _kit()
+    for n, h in k.PRE_PAPER_ONLY.items():
+        assert h == hashlib.sha256(_git("af49ac26", "backend/" + n)).hexdigest(), n
+
+
+def test_no_payload_file_can_carry_takion_or_the_report_route():
+    k = _kit()
+    for f in sorted(k.PAYLOAD.iterdir()):
+        text = f.read_text(encoding="utf-8").lower()
+        for word in ("takion", "/report", "mt5_audit_report"):
+            assert word not in text, "%s contains %r" % (f.name, word)
+    assert sorted(p.name for p in k.PAYLOAD.iterdir()) == sorted(k.FILES)
 
 
 def test_the_fix_is_on_top_of_the_paper_only_commit_and_does_not_touch_its_set():
@@ -78,7 +124,7 @@ def test_precheck_passes_when_the_paper_only_kit_is_installed(vps, capsys):
 def test_precheck_stops_on_the_baseline_and_says_to_install_the_paper_only_kit_first(vps, capsys):
     k, root = vps
     for n, h in k.PRE_PAPER_ONLY.items():
-        (root / "backend" / n).write_bytes(_git("5278ef0^", "backend/" + n))        # the VPS before the paper-only kit
+        (root / "backend" / n).write_bytes(_git("af49ac26", "backend/" + n))        # the VPS before the paper-only kit
     (root / "backend" / "paper_only.py").unlink()
     assert k.main(["precheck", *_args(root), *OK]) == 3
     out = capsys.readouterr().out
@@ -89,7 +135,7 @@ def test_precheck_stops_on_an_unknown_file_and_a_changed_paper_book_file(vps):
     k, root = vps
     (root / "backend" / "user_copy_service.py").write_text("# hand edited", encoding="utf-8")
     assert k.main(["precheck", *_args(root), *OK]) == 3
-    (root / "backend" / "user_copy_service.py").write_bytes(_git("5278ef0", "backend/user_copy_service.py"))
+    (root / "backend" / "user_copy_service.py").write_bytes((PAPER_ONLY_PAYLOAD / "user_copy_service.py").read_bytes())
     (root / "backend" / "demo_trade_service.py").write_text("# changed", encoding="utf-8")
     assert k.main(["precheck", *_args(root), *OK]) == 3
 
@@ -123,8 +169,8 @@ def test_install_needs_the_full_approval_sentence(vps):
     k, root = vps
     before = {n: k.sha(root / "backend" / n) for n in k.FILES}
     assert k.main(["install", *_args(root), *OK, "--approval", "yes install it"]) == 3
-    assert k.main(["install", *_args(root), *OK, "--approval", "I approve installing commit c8e52ea on 2026-12-05."]) == 3
-    no_paper_only = _approval(k).replace("after the paper-only kit (commit 5278ef0) is installed, ", "")
+    assert k.main(["install", *_args(root), *OK, "--approval", "I approve installing the early-close sweep change (kit early-close-af49ac26) on 2026-12-05."]) == 3
+    no_paper_only = _approval(k).replace("after the paper-only kit (kit paper-only-af49ac26) is installed, ", "")
     assert k.main(["install", *_args(root), *OK, "--approval", no_paper_only]) == 3
     wrong_date = _approval(k).replace("2026-12-05", "2026-12-06")
     assert k.main(["install", *_args(root), *OK, "--approval", wrong_date]) == 3
@@ -133,7 +179,7 @@ def test_install_needs_the_full_approval_sentence(vps):
 
 def test_install_refuses_before_the_paper_only_kit(vps):
     k, root = vps
-    (root / "backend" / "takion_trading.py").write_bytes(_git("5278ef0^", "backend/takion_trading.py"))
+    (root / "backend" / "user_symbol_map.py").write_bytes(_git("af49ac26", "backend/user_symbol_map.py"))
     before = {n: k.sha(root / "backend" / n) for n in k.FILES}
     assert k.main(["install", *_args(root), *OK, "--approval", _approval(k)]) == 3
     assert {n: k.sha(root / "backend" / n) for n in k.FILES} == before and not list(root.glob("_backup_y1_*"))
@@ -152,15 +198,17 @@ def test_install_postcheck_and_rollback_round_trip(vps, capsys):
     assert "NOT RESTARTED" in capsys.readouterr().out
 
 
-def test_postcheck_proves_the_new_windows_by_importing_the_real_backend(capsys):
-    """The kit's own functional check, run against this repository's backend (its three files equal the payload)."""
+def test_the_payload_code_itself_gives_the_early_close_windows(capsys):
+    """Imports the PAYLOAD copy of mt5_autotrade.py (not the repository's) and calls its eod_window."""
     k = _kit()
-    if any(k.sha(ROOT / "backend" / n) != k.FILES[n][0] for n in k.FILES):
-        pytest.skip("the working copy has moved on from c8e52ea")
-    assert k.main(["postcheck", "--app-root", str(ROOT), "--skip-service"]) == 0
-    out = capsys.readouterr().out
-    assert "PASS  eod_window 2026-11-27 (13:00 close)" in out and "PASS  eod_window 2026-12-08 (regular day)" in out
-    assert "PASS  paper_only set still enforced" in out
+    spec = importlib.util.spec_from_file_location("mt5_autotrade_payload", k.PAYLOAD / "mt5_autotrade.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.eod_window(dt.datetime(2026, 11, 27, 10, 0)) == ((12, 45), (12, 58))
+    assert mod.eod_window(dt.datetime(2026, 12, 8, 10, 0)) == ((15, 45), (15, 58))
+    src = (k.PAYLOAD / "user_copy_service.py").read_text(encoding="utf-8")
+    assert "AT.eod_window(now)" in src
+    assert "12:45 on early-close days" in (k.PAYLOAD / "user_mt5_routes.py").read_text(encoding="utf-8")
 
 
 def test_install_refuses_when_already_installed_and_writes_no_second_backup(vps):
