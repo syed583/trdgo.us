@@ -1,7 +1,7 @@
 """Symbols that exist ONLY in the paper book and the boards. They must never reach a real account.
 
-One named set, honoured by every broker path: the owner's MT5 engine, every copy-trading user's MT5 account, the
-users' symbol mapping, and Takion. It is separate from the owner's MT5 exclusion list (mt5_autotrade.DEFAULT_EXCLUDED),
+One named set, honoured by every order path that imports it: the owner's MT5 engine, every copy-trading user's MT5
+account and the users' symbol mapping. It is separate from the owner's MT5 exclusion list (mt5_autotrade.DEFAULT_EXCLUDED),
 which is the owner's own list for the owner's own account; both checks stay. The paper book, the boards and the feed
 do not read this set, so they keep including these symbols.
 
