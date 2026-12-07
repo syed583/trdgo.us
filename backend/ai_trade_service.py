@@ -7,10 +7,10 @@ the names the rest of the app already fetches, so most of this is answered from 
 from __future__ import annotations
 
 UNIVERSE: list[str] = [
-    "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "AVGO",
-    "AMD", "NFLX", "CRM", "ORCL", "ADBE", "INTC", "MU", "QCOM",
+    "NVDA", "AMZN", "GOOGL", "TSLA", "AVGO",
+    "AMD", "NFLX", "CRM", "ORCL", "ADBE", "INTC", "MU",
     "JPM", "BAC", "GS", "V", "MA",
-    "XOM", "CVX", "COP",
+    "XOM", "CVX",
     "UNH", "LLY", "JNJ", "PFE",
     "WMT", "COST", "HD", "NKE", "DIS",
     "CAT", "BA", "GE",
@@ -19,7 +19,10 @@ UNIVERSE: list[str] = [
     # leveraged funds) by options volume (Unusual Whales screener, 2026-11-12) among the broker's USD symbols not already
     # listed. 55 in total so one full feed pass (6 symbols a minute) takes ~9 min, inside the 10-minute options-flow
     # freshness window. The 38 above are unchanged and keep their order.
-    "SPCX", "MSTR", "MRVL", "PLTR", "SMCI", "HOOD", "TSM", "GOOG",
-    "UMC", "DELL", "UBER", "GME", "BABA", "TTD", "MRNA", "NOW",
+    "MSTR", "MRVL", "PLTR", "SMCI", "HOOD", "TSM", "GOOG",
+    "UMC", "UBER", "BABA", "TTD", "NOW",
     "PCG",
+    # 2026-12-07 (owner decision): removed SPCX, META, MSFT, MRNA, QCOM, COP, AAPL, GME and DELL; added the seven below.
+    # The seven are PAPER ONLY (the paper-only set): they never reach MT5, for the owner or a copy user.
+    "HPE", "SNDK", "CRMD", "RKLB", "CRWV", "FTNT", "OZK",
 ]

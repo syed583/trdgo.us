@@ -279,7 +279,7 @@ def test_the_payload_is_the_vps_release_line_plus_only_the_paper_only_hunks(tmp_
     k = _kit()
     for n, (post, pre) in k.FILES.items():
         if n == "paper_only.py":
-            head = subprocess.run(["git", "show", "HEAD:backend/paper_only.py"], cwd=ROOT, capture_output=True)
+            head = subprocess.run(["git", "show", "d0b71e11:backend/paper_only.py"], cwd=ROOT, capture_output=True)
             assert head.returncode == 0 and (k.PAYLOAD / n).read_bytes() == head.stdout, "the new file is the repository's own"
             continue
         derived = _apply("af49ac26", ["5278ef0^", "5278ef0"], "backend/" + n, tmp_path)

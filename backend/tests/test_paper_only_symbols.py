@@ -29,11 +29,14 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket, "create_connection", _blocked)
 
 
-def test_the_set_holds_hpe_and_not_the_unconfirmed_names():
-    assert SYM in paper_only.PAPER_ONLY_SYMBOLS
+def test_the_set_is_exactly_the_confirmed_names_and_the_universe_matches_the_owner_decision():
+    import ai_trade_service as ats
+    new = {"HPE", "SNDK", "CRMD", "RKLB", "CRWV", "FTNT", "OZK"}
+    assert paper_only.PAPER_ONLY_SYMBOLS == new
     assert paper_only.is_paper_only("hpe ") and not paper_only.is_paper_only("AAPL")
-    for s in ("SNDK", "CRMD", "CRMV", "OZC", "NCC", "FRONTNET", "ROCKLABS"):
-        assert s not in paper_only.PAPER_ONLY_SYMBOLS, "unconfirmed ticker %s must stay out" % s
+    assert new <= set(ats.UNIVERSE) and "MU" in ats.UNIVERSE and "SPY" in ats.UNIVERSE and "QQQ" in ats.UNIVERSE
+    assert not {"SPCX", "META", "MSFT", "MRNA", "QCOM", "COP", "AAPL", "GME", "DELL"} & set(ats.UNIVERSE)
+    assert len(ats.UNIVERSE) == len(set(ats.UNIVERSE)) == 53
     assert not set(AT.DEFAULT_EXCLUDED) & paper_only.PAPER_ONLY_SYMBOLS, "the owner's list is untouched"
 
 

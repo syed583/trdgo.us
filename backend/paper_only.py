@@ -5,7 +5,7 @@ account and the users' symbol mapping. It is separate from the owner's MT5 exclu
 which is the owner's own list for the owner's own account; both checks stay. The paper book, the boards and the feed
 do not read this set, so they keep including these symbols.
 
-UNCONFIRMED, NOT in the set until the owner confirms the tickers: SNDK, CRMD, CRMV, OZC, NCC, FRONTNET, ROCKLABS.
+Tickers confirmed by the owner on 2026-12-07: HPE, SNDK, CRMD, RKLB, CRWV, FTNT, OZK.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from typing import Optional
 
 _log = logging.getLogger("paper_only")
 
-PAPER_ONLY_SYMBOLS = frozenset({"HPE"})
+PAPER_ONLY_SYMBOLS = frozenset({"HPE", "SNDK", "CRMD", "RKLB", "CRWV", "FTNT", "OZK"})
 
 
 def is_paper_only(symbol: Optional[str]) -> bool:
