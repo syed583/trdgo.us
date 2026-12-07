@@ -1,4 +1,4 @@
-"""Install kit universe-2026-12-07: Strategy Trades stock list (remove 9, add 7 paper-only). Needs the paper-only and
+"""Install kit universe-2026-12-07b: Strategy Trades stock list (remove 9, add 6 paper-only). Needs the paper-only and
 early-close kits installed. Modes: precheck, install --approval "...", postcheck, rollback --backup <_backup_z1_...>, template.
 It never restarts a service, never deletes a lock file, never calls a broker, a provider or the database.
 """
@@ -13,13 +13,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-COMMIT = "universe-2026-12-07"
+COMMIT = "universe-2026-12-07b"
 KIT_DIR = Path(__file__).resolve().parent
 PAYLOAD = KIT_DIR / "payload"
 
 # name -> (sha256 AFTER install, sha256 BEFORE = what the VPS runs)
 FILES = {
-    "ai_trade_service.py": ("6acab16e97b676ee353cf04b80e85d2fa6836f324549e7987cc819408c719648", "a80109c537c5d8e3e5b6f847e505259164cabf1b4ad2c8c0b3ee40ab1933dd63"),
+    "ai_trade_service.py": ("dc20fe3ec2a63320408b4fdbf621ae9c83ea26f8f70ac1f6ae7e66415ed8ca43", "a80109c537c5d8e3e5b6f847e505259164cabf1b4ad2c8c0b3ee40ab1933dd63"),
     "paper_only.py": ("7ace63308361b163ea8502175a1ee87be5163e37070f844cc9a707303f82e736", "4252096ce48f3d511c5b04b9dcce63113856493866b7f4b81cad6e5865dc481f"),
 }
 # not changed by this kit, must be as the two earlier kits left them
@@ -57,7 +57,7 @@ NYSE_EARLY_CLOSES = {"2026-11-27", "2026-12-24", "2027-11-26", "2028-07-03", "20
                      "2029-12-24"}
 
 
-APPROVAL_TEMPLATE = ("I approve installing the stock list change (kit universe-2026-12-07) on the VPS on <YYYY-MM-DD>, with exactly "
+APPROVAL_TEMPLATE = ("I approve installing the stock list change (kit universe-2026-12-07b) on the VPS on <YYYY-MM-DD>, with exactly "
                      "these files: " + ", ".join("backend/" + n for n in FILES) + ". Signed: <name>.")
 
 
@@ -240,12 +240,12 @@ def postcheck(a) -> bool:
             import ai_trade_service as ats
             import paper_only
             u = set(ats.UNIVERSE)
-            new = {"HPE", "SNDK", "CRMD", "RKLB", "CRWV", "FTNT", "OZK"}
+            new = {"HPE", "SNDK", "RKLB", "CRWV", "FTNT", "OZK"}
             gone = {"SPCX", "META", "MSFT", "MRNA", "QCOM", "COP", "AAPL", "GME", "DELL"}
-            res.append(_line(len(ats.UNIVERSE) == 53, "stock list size", str(len(ats.UNIVERSE))))
-            res.append(_line(new <= u, "7 new stocks in the list", ", ".join(sorted(new))))
+            res.append(_line(len(ats.UNIVERSE) == 52 and "CRMD" not in u, "stock list size", str(len(ats.UNIVERSE))))
+            res.append(_line(new <= u, "6 new stocks in the list", ", ".join(sorted(new))))
             res.append(_line(not gone & u, "9 removed stocks gone", ", ".join(sorted(gone & u)) or "none left"))
-            res.append(_line(paper_only.PAPER_ONLY_SYMBOLS == new, "new stocks are paper only"))
+            res.append(_line(new <= paper_only.PAPER_ONLY_SYMBOLS, "new stocks are paper only"))
         except Exception as e:  # noqa: BLE001
             res.append(_line(False, "import check", "%s: %s" % (type(e).__name__, e)))
     tick_dir = Path(a.app_root) / "score_ticks"

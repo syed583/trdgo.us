@@ -34,9 +34,9 @@ def test_the_set_is_exactly_the_confirmed_names_and_the_universe_matches_the_own
     new = {"HPE", "SNDK", "CRMD", "RKLB", "CRWV", "FTNT", "OZK"}
     assert paper_only.PAPER_ONLY_SYMBOLS == new
     assert paper_only.is_paper_only("hpe ") and not paper_only.is_paper_only("AAPL")
-    assert new <= set(ats.UNIVERSE) and "MU" in ats.UNIVERSE and "SPY" in ats.UNIVERSE and "QQQ" in ats.UNIVERSE
+    assert new - {"CRMD"} <= set(ats.UNIVERSE) and "CRMD" not in ats.UNIVERSE and "MU" in ats.UNIVERSE and "SPY" in ats.UNIVERSE and "QQQ" in ats.UNIVERSE
     assert not {"SPCX", "META", "MSFT", "MRNA", "QCOM", "COP", "AAPL", "GME", "DELL"} & set(ats.UNIVERSE)
-    assert len(ats.UNIVERSE) == len(set(ats.UNIVERSE)) == 53
+    assert len(ats.UNIVERSE) == len(set(ats.UNIVERSE)) == 52
     assert not set(AT.DEFAULT_EXCLUDED) & paper_only.PAPER_ONLY_SYMBOLS, "the owner's list is untouched"
 
 

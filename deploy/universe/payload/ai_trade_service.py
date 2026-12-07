@@ -22,7 +22,7 @@ UNIVERSE: list[str] = [
     "MSTR", "MRVL", "PLTR", "SMCI", "HOOD", "TSM", "GOOG",
     "UMC", "UBER", "BABA", "TTD", "NOW",
     "PCG",
-    # 2026-12-07 (owner decision): removed SPCX, META, MSFT, MRNA, QCOM, COP, AAPL, GME and DELL; added the seven below.
-    # The seven are PAPER ONLY (the paper-only set): they never reach MT5, for the owner or a copy user.
-    "HPE", "SNDK", "CRMD", "RKLB", "CRWV", "FTNT", "OZK",
+    # 2026-12-07 (owner decision): removed SPCX, META, MSFT, MRNA, QCOM, COP, AAPL, GME and DELL; added the six below.
+    # The six are PAPER ONLY (the paper-only set): they never reach MT5, for the owner or a copy user.
+    "HPE", "SNDK", "RKLB", "CRWV", "FTNT", "OZK",
 ]
