@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -21,10 +22,23 @@ def _kit():
 
 
 def _git(path):
-    r = subprocess.run(["git", "show", "5278ef0^:" + path], cwd=ROOT, capture_output=True)
+    r = subprocess.run(["git", "show", "af49ac26:" + path], cwd=ROOT, capture_output=True)
     if r.returncode:
-        pytest.skip("parent commit not available")
+        pytest.skip("commit af49ac26 not available")
     return r.stdout
+
+
+@pytest.fixture(autouse=True)
+def _no_import_leaks():
+    """The kits put the (fake) VPS backend folder on sys.path when they import for PostCheck. Restore sys.path and forget any
+    module loaded from a temp folder so later tests import the repository's own modules."""
+    saved, before = list(sys.path), set(sys.modules)
+    yield
+    sys.path[:] = saved
+    for name in set(sys.modules) - before:
+        f = str(getattr(sys.modules[name], "__file__", "") or "")
+        if "pytest-of" in f or "\Temp\\" in f or "/tmp/" in f:
+            sys.modules.pop(name, None)
 
 
 @pytest.fixture
@@ -82,7 +96,7 @@ def test_install_needs_the_full_approval_sentence_and_says_no_universe(vps):
     before = {n: (root / "backend" / n).read_bytes() for n in k.FILES if (root / "backend" / n).exists()}
     tmpl = k.APPROVAL_TEMPLATE
     assert k.main(["install", *_args(root), *OK, "--approval", "yes install it"]) == 3
-    no_files = "I approve installing commit 5278ef0 on 2026-12-05. Universe change included: NO."
+    no_files = "I approve installing the paper-only change (kit paper-only-af49ac26) on 2026-12-05. Universe change included: NO."
     assert k.main(["install", *_args(root), *OK, "--approval", no_files]) == 3
     yes_universe = tmpl.replace("<YYYY-MM-DD>", "2026-12-05").replace("<NO|YES>", "YES")
     assert k.main(["install", *_args(root), *OK, "--approval", yes_universe]) == 3
@@ -158,7 +172,7 @@ def test_a_failure_halfway_restores_the_baseline_automatically(vps, monkeypatch,
     monkeypatch.setattr(k.os, "replace", flaky)
     assert k.main(["install", *_args(root), *OK, "--approval", _approval(k)]) == 3
     out = capsys.readouterr().out
-    assert "INSTALL FAILED" in out and "all six files are back at the baseline" in out and "NOT RESTARTED" in out
+    assert "INSTALL FAILED" in out and "all five files are back at the baseline" in out and "NOT RESTARTED" in out
     assert all(k.sha(root / "backend" / n) == (pre or "MISSING") for n, (post, pre) in k.FILES.items())
     assert not list((root / "backend").glob("*.new")), "no half-written copy left"
     assert list(root.glob("_backup_x1_*")), "the backup stays for the record"
@@ -184,7 +198,7 @@ def test_a_lock_appearing_mid_install_does_not_stop_the_restore_and_is_not_delet
     real = k.os.replace
 
     def flaky(src, dst):
-        if str(dst).endswith("takion_trading.py"):
+        if str(dst).endswith("user_copy_service.py"):
             (root / "collection.lock").write_text("held", encoding="utf-8")
             raise OSError("boom")
         return real(src, dst)
@@ -245,11 +259,38 @@ def test_market_hours_know_holidays_and_early_closes(et, blocked):
     assert bool(why) is blocked, why
 
 
-def test_the_kit_payload_is_exactly_the_committed_files():
+def _apply(rev, patch_args, path, tmp_path):
+    """The file at `rev` with only the hunks of `git diff <patch_args>` applied (what the payload must equal)."""
+    base = subprocess.run(["git", "show", "%s:%s" % (rev, path)], cwd=ROOT, capture_output=True)
+    patch = subprocess.run(["git", "diff", *patch_args, "--", path], cwd=ROOT, capture_output=True)
+    if base.returncode or patch.returncode:
+        pytest.skip("commits not available")
+    work = tmp_path / "derive"
+    (work / "backend").mkdir(parents=True, exist_ok=True)
+    (work / path).write_bytes(base.stdout)
+    (work / "p.patch").write_bytes(patch.stdout)
+    r = subprocess.run(["git", "apply", "p.patch"], cwd=work, capture_output=True)
+    assert r.returncode == 0, r.stderr
+    return (work / path).read_bytes().replace(b"\r\n", b"\n")      # git apply may write CRLF on Windows; the hunks are what matters
+
+
+def test_the_payload_is_the_vps_release_line_plus_only_the_paper_only_hunks(tmp_path):
+    """af49ac26 (the VPS) + the paper-only commit's own hunks = the payload. Nothing else can be in it."""
     k = _kit()
     for n, (post, pre) in k.FILES.items():
-        committed = subprocess.run(["git", "show", "5278ef0:backend/" + n], cwd=ROOT, capture_output=True)
-        if committed.returncode:
-            pytest.skip("commit 5278ef0 not available")
-        import hashlib
-        assert k.sha(k.PAYLOAD / n) == post == hashlib.sha256(committed.stdout).hexdigest(), n
+        if n == "paper_only.py":
+            head = subprocess.run(["git", "show", "HEAD:backend/paper_only.py"], cwd=ROOT, capture_output=True)
+            assert head.returncode == 0 and (k.PAYLOAD / n).read_bytes() == head.stdout, "the new file is the repository's own"
+            continue
+        derived = _apply("af49ac26", ["5278ef0^", "5278ef0"], "backend/" + n, tmp_path)
+        assert (k.PAYLOAD / n).read_bytes() == derived, n
+        assert k.sha(k.PAYLOAD / n) == post, n
+
+
+def test_no_payload_file_can_carry_takion_or_the_report_route():
+    k = _kit()
+    for f in sorted(k.PAYLOAD.iterdir()):
+        text = f.read_text(encoding="utf-8").lower()
+        for word in ("takion", "/report", "mt5_audit_report"):
+            assert word not in text, "%s contains %r" % (f.name, word)
+    assert sorted(p.name for p in k.PAYLOAD.iterdir()) == sorted(k.FILES), "the payload folder holds exactly the manifest files"

@@ -1,5 +1,5 @@
-"""PREPARED, NOT INSTALLED. Install kit for commit 5278ef0 (paper-only symbols: HPE refused on owner MT5, copy users,
-user mapping and Takion). Run on the VPS from C:\\apps\\us-stock-reader with the backend venv python:
+"""PREPARED, NOT INSTALLED. Install kit for the paper-only change (symbols such as HPE refused on owner MT5, copy users and
+user mapping), pinned to the VPS release line af49ac26. Run on the VPS from C:\\apps\\us-stock-reader with the backend venv python:
 
     python deploy\\paper_only\\paper_only_kit.py precheck          read-only
     python deploy\\paper_only\\paper_only_kit.py postcheck         read-only (after an install AND a restart)
@@ -7,7 +7,7 @@ user mapping and Takion). Run on the VPS from C:\\apps\\us-stock-reader with the
     python deploy\\paper_only\\paper_only_kit.py install --approval "<filled sentence>"
     python deploy\\paper_only\\paper_only_kit.py rollback --backup <_backup_x1_... folder>
 
-It never restarts a service, never deletes a lock file, never calls MT5, Takion, a provider or the database. The universe
+It never restarts a service, never deletes a lock file, never calls MT5, a broker, a provider or the database. The universe
 change is NOT part of this kit (no symbol is confirmed in writing). Exit codes: 0 OK, 3 refused / check failed.
 """
 from __future__ import annotations
@@ -21,17 +21,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-COMMIT = "5278ef0"
+COMMIT = "paper-only-af49ac26"
 KIT_DIR = Path(__file__).resolve().parent
 PAYLOAD = KIT_DIR / "payload"
 
-# name -> (sha256 AFTER install = payload, sha256 BEFORE = parent commit's file, None = new file)
+# name -> (sha256 AFTER install = payload, sha256 BEFORE = the VPS file = the release line af49ac26; None = new file)
 FILES = {
     "mt5_autotrade.py":     ("4b09d028f461c910ab66050081691f89d1acdaedb6d461b110ce9d951059c375", "f4b45345567bdf77fe9c7acf33b43f36a751e8b03e5dcc1a84da0e463dab2878"),
-    "paper_only.py":        ("444489808b3a4fb57258df592fc62bdc06f41899c2f480a0c40e9c9876bc58a7", None),
-    "takion_trading.py":    ("25e2cd3879c82ce2bb31108a2a53cf2cd2eec4adbc3db61d5a66ae74dd485aec", "b94ef7b9cd23c20d7ad2863b9f46264fcf669bd93dadf7d6db3dcb27cd7ec43b"),
+    "paper_only.py":        ("4252096ce48f3d511c5b04b9dcce63113856493866b7f4b81cad6e5865dc481f", None),
     "user_copy_service.py": ("9a776a5a81d344c37e0c3784fed1007aaa4bc5ba6f7402c0c7bab61a79af08d6", "168f20763bde632495571347972a1a2b35def68d617a2e238529c7b38af2321b"),
-    "user_mt5_routes.py":   ("50d64ca13645a80f4d6bced6ced7c6987afa32244a2d2469d6cc62f35caa244d", "3b8882997e6f57fe1782219bdee811f1861ed509f14a7915a7a554824241c47a"),
+    "user_mt5_routes.py":   ("04cd1fb37fa66af5eb685d82e84af213a8ccc5a351f6aff26b1d4612ae494af8", "e527a15d2f3c2491db900ab4dfd54b15961e8260eae592967e5b30b12e5636d0"),
     "user_symbol_map.py":   ("a31321293456ca97a5c825ff97c31b173dc3bf4161566e2856f0eca9e3d1ad32", "2a6d8ef95eb78fff194925f3f2a8b12c16855ff4fa1aac170422b2d79f7bf659"),
 }
 # docs/LIVE_BASELINE_2026-12-05.md: the four paper-book files. This install must not change them.
@@ -62,7 +61,8 @@ NYSE_EARLY_CLOSES = {"2026-11-27", "2026-12-24", "2027-11-26", "2028-07-03", "20
                      "2029-12-24"}
 
 
-APPROVAL_TEMPLATE = ("I approve installing commit 5278ef0 on the VPS on <YYYY-MM-DD>, with exactly these files: "
+APPROVAL_TEMPLATE = ("I approve installing the paper-only change (kit paper-only-af49ac26, pinned to the VPS release line af49ac26) "
+                     "on the VPS on <YYYY-MM-DD>, with exactly these files: "
                      + ", ".join("backend/" + n for n in FILES)
                      + ". Universe change included: <NO|YES>. Signed: <name>.")
 
@@ -128,7 +128,7 @@ def precheck(a) -> bool:
     now_vps, now_et = _clocks(a)
     res = [_line(be.is_dir(), "backend folder", str(be))]
     res.append(_line(all(sha(PAYLOAD / n) == FILES[n][0] for n in FILES), "kit payload hashes",
-                     "6 of 6 match the manifest" if all(sha(PAYLOAD / n) == FILES[n][0] for n in FILES) else "PAYLOAD CORRUPT"))
+                     "5 of 5 match the manifest" if all(sha(PAYLOAD / n) == FILES[n][0] for n in FILES) else "PAYLOAD CORRUPT"))
     for n, (post, pre) in FILES.items():
         cur = sha(be / n)
         state = "baseline" if cur == pre else "ALREADY INSTALLED" if cur == post else "MISSING (new file)" if (pre is None and cur == "MISSING") else "UNKNOWN VERSION"
@@ -145,7 +145,7 @@ def precheck(a) -> bool:
 
 
 def _restore(bdir: Path, be: Path) -> list:
-    """Put the five baseline files back from a backup folder, remove the one file this kit created and any half-written
+    """Put the four baseline files back from a backup folder, remove the one file this kit created and any half-written
     *.new copy of ours, then return the names whose hash is not the baseline. Never touches a lock or a service."""
     for n, (post, pre) in FILES.items():
         try:
@@ -204,11 +204,11 @@ def install(a) -> int:
         # mixed old/new set (new files importing a missing paper_only.py) is worse than any lock. Nothing else is touched.
         print("INSTALL FAILED (%s). Restoring the backup now." % problem)
         left = _restore(bdir, be)
-        print("restore:", "OK, all six files are back at the baseline" if not left else
+        print("restore:", "OK, all five files are back at the baseline" if not left else
               "INCOMPLETE %s - run rollback --backup %s" % (left, bdir))
         print("NOT RESTARTED. Nothing was loaded.")
         return 3
-    print("installed: OK 6 of 6 match")
+    print("installed: OK 5 of 5 match")
     print("NOT RESTARTED. The running service still holds the old code until it is restarted by the owner.")
     return 0
 
@@ -231,7 +231,7 @@ def rollback(a) -> int:
     if wrong:
         print("REFUSED: backup files differ from the baseline hashes: %s. Nothing was changed." % wrong); return 3
     bad = _restore(bdir, be)
-    print("rollback:", "OK all six match the baseline" if not bad else "MISMATCH %s" % bad)
+    print("rollback:", "OK all five match the baseline" if not bad else "MISMATCH %s" % bad)
     print("NOT RESTARTED. Restart the service yourself to load the old code.")
     return 0 if not bad else 3
 
@@ -246,8 +246,6 @@ def postcheck(a) -> bool:
         res.append(_line(paper_only.is_paper_only("HPE") and not paper_only.is_paper_only("AAPL"), "paper_only set", "HPE refused, AAPL not"))
         src = (be / "mt5_autotrade.py").read_text(encoding="utf-8")
         res.append(_line('return "PAPER_ONLY"' in src and "def _entry_allowed" in src, "owner MT5 gate present"))
-        src = (be / "takion_trading.py").read_text(encoding="utf-8")
-        res.append(_line("paper_only.is_paper_only(symbol)" in src, "Takion gate present"))
         if not a.skip_import:                    # imports user modules; no database query, no broker call
             try:
                 from dotenv import load_dotenv
