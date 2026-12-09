@@ -101,6 +101,19 @@ def test_tail_copies_new_lines_once_and_never_changes_the_takion_log(tmp_path):
     assert f.read_bytes() == before + (LINES[1] + "\n").encode(), "only the test's own append changed the file"
 
 
+def test_tail_for_one_login_never_reads_another_logins_files(tmp_path):
+    w = _watch()
+    log = tmp_path / "takion"
+    log.mkdir()
+    (log / "Takion_JSUH_120926.log").write_bytes((LINES[1] + "\n").encode("utf-8"))
+    (log / "Takion_JZZZ_112726.log").write_bytes((LINES[0] + "\n").encode("utf-8"))
+    out = tmp_path / "out.jsonl"
+    assert w.tail_logged_lines(log, out, {}, login="JSUH") == 1
+    rows = [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines()]
+    assert [r["login"] for r in rows] == ["JSUH"] and rows[0]["file"] == "Takion_JSUH_120926.log"
+    assert w.tail_logged_lines(log, tmp_path / "o2.jsonl", {}, login="JSUH", only_file="Takion_JSUH_999999.log") == 0
+
+
 def test_environment_and_the_snapshot_age(tmp_path):
     w = _watch()
     assert w.environment_of({"environment": "LIVE"}) == "LIVE" and w.environment_of({"simulation": True}) == "SIMULATION"

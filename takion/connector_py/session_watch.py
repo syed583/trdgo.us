@@ -72,11 +72,17 @@ def last_session_line(path: Path) -> Optional[dict]:
         return None
 
 
-def tail_logged_lines(log_dir: Path, out_path: Path, offsets: dict) -> int:
+def tail_logged_lines(log_dir: Path, out_path: Path, offsets: dict, login: Optional[str] = None, only_file: Optional[str] = None) -> int:
     """Append every NEW "LOGGED to MarketData" line found in the log files of `log_dir` to out_path. `offsets` remembers
-    how far each file was read. Returns the number of lines written. Reads files only; never changes them."""
+    how far each file was read. `login` keeps only that login's lines and skips other logins' log files (Takion names them
+    Takion_<LOGIN>_<MMDDYY>.log); `only_file` limits the read to one file name. Returns the number of lines written.
+    Reads files only; never changes them."""
     written = 0
     for f in sorted(log_dir.glob("*.log")) + sorted(log_dir.glob("*.txt")):
+        if only_file and f.name != only_file:
+            continue
+        if login and ("_%s_" % login) not in f.name:
+            continue
         try:
             size = f.stat().st_size
             start = offsets.get(str(f), 0)
@@ -90,7 +96,7 @@ def tail_logged_lines(log_dir: Path, out_path: Path, offsets: dict) -> int:
             continue
         for line in new.splitlines():
             rec = parse_logged_line(line)
-            if rec:
+            if rec and (not login or rec["login"] == login):
                 rec.update(file=f.name, read_utc_ms=int(time.time() * 1000))
                 with out_path.open("a", encoding="utf-8") as out:
                     out.write(json.dumps(rec) + "\n")
@@ -104,6 +110,8 @@ def main(argv=None) -> int:
     ap.add_argument("--monitor-dir", default=str(MONITOR))
     ap.add_argument("--takion-log-dir")
     ap.add_argument("--once", action="store_true", help="tail: read once and stop")
+    ap.add_argument("--login", help="tail: only this login (for example JSUH); other logins' files are not read")
+    ap.add_argument("--file", help="tail: only this log file name")
     a = ap.parse_args(argv)
     mon = Path(a.monitor_dir)
     if a.mode == "status":
@@ -122,7 +130,7 @@ def main(argv=None) -> int:
     offsets: dict = {}
     out = mon / "md_logged_lines.jsonl"
     while True:
-        n = tail_logged_lines(Path(a.takion_log_dir), out, offsets)
+        n = tail_logged_lines(Path(a.takion_log_dir), out, offsets, a.login, a.file)
         if n:
             print("copied %d LOGGED to MarketData line(s) to %s" % (n, out))
         if a.once:
