@@ -168,6 +168,22 @@ def positions_view(snapshot: Optional[dict], held_ms: Optional[float]) -> list[d
     return out
 
 
+def session_environment(snapshot: Optional[dict]) -> tuple[str, str]:
+    """("LIVE", "") only when the user's own Takion says the session is NOT a simulation (TD_IsSimulation false) and a
+    logged-on account is reported. Anything else - simulation, unknown, an old monitor with no flag, no data - is not
+    LIVE. No order of any kind may be sent unless this says LIVE."""
+    if not isinstance(snapshot, dict):
+        return "UNKNOWN", "nothing has been received from Takion"
+    if snapshot.get("account") is None:
+        return "UNKNOWN", "no account is logged on in Takion"
+    sim = snapshot.get("simulation")
+    if sim is True:
+        return "SIMULATION", "Takion reports a simulation session"
+    if sim is False:
+        return "LIVE", ""
+    return "UNKNOWN", "Takion did not report whether the session is a simulation"
+
+
 def feed_state(snapshot: Optional[dict], held_ms: Optional[float]) -> tuple[str, str]:
     if not snapshot or held_ms is None:
         return "DOWN", "nothing has been received from Takion"

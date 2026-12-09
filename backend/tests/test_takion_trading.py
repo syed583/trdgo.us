@@ -40,7 +40,7 @@ class FakeBroker:
 
 
 def snap(bid=100.00, ask=100.02, held=0, age=200, **kw):
-    s = {"v": 1, "account": ACC, "simulation": True, "md_connected": True, "extension_entitled": True,
+    s = {"v": 1, "account": ACC, "simulation": False, "md_connected": True, "extension_entitled": True,
          "positions_readable": True, "limits": {"max_order_size": 500},
          "symbols": [{"symbol": "AMZN", "bid": bid, "ask": ask, "quote_age_ms": age, "quote_utc_ms": 1, "exchange": "NASDAQ",
                       "round_lot": 40, "round_lots_only": False}],

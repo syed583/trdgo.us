@@ -97,6 +97,9 @@ def send_blockers(username: str, now: Optional[datetime] = None, ticket: Optiona
     if not own or own.get("order_module_armed") is not True or core.feed_state(own, own_held)[0] != "LIVE" \
             or (arming and own.get("armed_ticket") != connect.ticket_of(arming)):
         out.append("the order module on the user's computer is not armed")
+    env, env_why = core.session_environment(own)
+    if env != "LIVE":
+        out.append("the Takion session is not confirmed LIVE (%s: %s)" % (env, env_why))
     if BROKER is None:
         out.append("order sending to Takion is not built")
     return out
