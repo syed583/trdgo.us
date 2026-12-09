@@ -148,3 +148,15 @@ This updates the "not confirmed in writing" and "open" rows of plan section 13 a
   JSUH and what bit 0x10000 in 73727 is, and the order-capability items. Whether rebuilds need approval is kept as
   a one-line question, because the claim that no per-DLL check exists is the author's and unconfirmed by Takion.
 - Nothing loaded, built, ordered or changed in code.
+
+## 2026-12-09 (evening): the JSUH login is LIVE, and why it showed "simulation" on 27-28 Nov (owner statement + our logs)
+- Owner statement: on the JSUH login the user first had the **Simulation box ticked** at logon, then **unticked** it; the
+  session open since 17:00:53 local (Takion pid 21552, `Takion.exe` in the runtime folder in Downloads) is therefore **LIVE**.
+- Evidence read from the files (read only, nothing changed): `Takion.ini [Credentials] Simulation=0`, rewritten at 17:01:32 by the running
+  session; the current logon in `Takion_JSUH_120926.log` is at 08:01:40 log time with `LogonRequestSent to Executor |JSUH| ... ENV=Production`;
+  the first session of the day (07:34:18) recovered the account as `Account QuickRecovery Done simulated JSUH` and the second (08:01:49) as
+  `Account QuickRecovery Done received ...` (the figures are not copied here). No `Loaded Takion Extension` line of ours exists in the JSUH log of today.
+- This answers the open question in the Takion emails: `TD_IsSimulation()` was true on JSUH on 27-28 Nov because the logon box was ticked, not because of
+  the account. Not yet confirmed by Takion in writing.
+- Rules from now on: treat JSUH as LIVE; **no extension of ours is loaded on JSUH, no order of any kind**; the stop rule (LIVE means stop
+  and ask) stays. Loading on the live login still needs the owner's separate written approval.
