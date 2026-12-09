@@ -1,0 +1,25 @@
+LIBRARY TakionDestinations
+EXPORTS
+GetExtensionCode
+GetExtensionVersion
+GetExtensionBuildDateTime
+ExtensionIsDebug
+GetTakionExtensionDescription
+GetTakionExtensionProductName
+GetReceiverHeaderVersion
+ExtensionInitialize
+ExtensionTerminate
+GetUtilsVersion
+GetUtilsHeaderVersion
+GetUtilsGuiVersion
+GetUtilsGuiHeaderVersion
+GetTakionUtilsVersion
+GetTakionUtilsHeaderVersion
+GetTakionGuiVersion
+GetTakionGuiHeaderVersion
+GetTakionDataVersion
+GetTakionDataHeaderVersion
+GetTakionLogVersion
+GetTakionLogHeaderVersion
+GetObserverVersion
+GetObserverHeaderVersion
