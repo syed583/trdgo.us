@@ -164,3 +164,21 @@ def test_setup_guide_reflects_only_what_takion_sent():
     g = core.setup_guide(True, snap, 100)
     assert [x["state"] for x in g][:4] == ["DONE"] * 4 and g[1]["detail"] == "******UH"
     assert not any("password" in (x["how"] + x["detail"]).lower() and "never" not in x["how"].lower() for x in g)
+
+
+# ---------------------------------------------------------------- the destinations report (READ ONLY)
+DEST_CPP = ROOT / "takion" / "destinations" / "TakionDestinations.cpp"
+
+
+def test_the_destinations_report_reads_only_header_names_and_sends_nothing():
+    src = DEST_CPP.read_text(encoding="utf-8")
+    hdr = ROOT / "takion" / "sdk" / "Api"
+    headers = (hdr / "TakionDataApi.h").read_text(encoding="utf-8", errors="replace") + (hdr / "TakionUtilsApi.h").read_text(encoding="utf-8", errors="replace")
+    for name in ("TD_CreateDestinationIterator", "TD_GetNextDestination", "TD_CreateDestinationRoutingPairIterator",
+                 "TD_GetNextDestinationRoutingPair", "TD_GetDestinationNsdq", "TD_GetDestinationNyse", "TD_GetDestinationArca",
+                 "HasMnemonic", "GetSupportExpiration", "GetSupportIoc", "GetSupportTifExtended", "GetExpirationTif",
+                 "GetProActiveReplacement", "GetNoRoutingReplacement", "GetRoutingMap"):
+        assert name in src, name
+        assert re.search(r"\b%s\b" % name, headers), "%s is not in the 1.0.8.129 headers" % name
+    assert not re.search(r"(Send\w*Order|NewOrder|Cancel|Account|Position|socket|winsock|connect\()", src), "no order, account or network name"
+    assert "takion_destinations.json" in src

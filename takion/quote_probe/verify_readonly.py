@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 SOURCES = [HERE / "QuoteProbe.cpp", HERE.parent / "dll_bridge" / "QuoteRules.h"]
 BANNED_SOURCE = r"(Order|Cancel|Replace|Account|Position|Execution\b|Destination|Routing|armed|socket|winsock|WSA|" \
                 r"connect\(|CustomEntitlements|PostMessage|SendMessage|keybd_event|SendInput|GetPrivateProfile|CreateProcess|WinExec)"
+SANITY_IMPORT = "TD_ObtainStock"                       # an import every build must show, proving the list was read
 ALLOWED = ["TD_IsMarketDataConnected()"]            # a read of the feed's state
 BANNED_IMPORT = r"(Order|Cancel|Replace|Account|Position|Execution|CustomEntitlements|SendInput|keybd_event|CreateProcess|WinExec)"
 
@@ -44,8 +45,8 @@ def check_imports(dll: Path, runtime: Path, bad: list) -> int:
                 resolved.append(name)
             if re.search(BANNED_IMPORT, name):
                 bad.append("imports %s from %s" % (name[:110], module))
-    if not any("TD_ObtainStock" in n for n in resolved):
-        bad.append("imports: TD_ObtainStock not found, so the import list was not really read")
+    if not any(SANITY_IMPORT in n for n in resolved):
+        bad.append("imports: %s not found, so the import list was not really read" % SANITY_IMPORT)
     return count
 
 

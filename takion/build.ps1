@@ -28,6 +28,15 @@ if ($LASTEXITCODE -ne 0) { throw 'monitor build failed' }
 $monitorDll = Join-Path $monitor 'bin\TakionMonitor.dll'
 python (Join-Path $monitor 'verify_monitor.py') $monitorDll $runtime
 if ($LASTEXITCODE -ne 0) { Remove-Item $monitorDll; throw 'monitor import check failed; DLL removed' }
+# Read-only destinations report (destinations, routings, mnemonic flags): own gate; refused if it could trade or connect.
+$dest = Join-Path $PSScriptRoot 'destinations'
+python (Join-Path $dest 'verify_destinations.py')
+if ($LASTEXITCODE -ne 0) { throw 'destinations source check failed' }
+& $msbuild (Join-Path $dest 'TakionDestinations.vcxproj') /p:Configuration=Release /p:Platform=x64 /verbosity:minimal /nologo
+if ($LASTEXITCODE -ne 0) { throw 'destinations build failed' }
+$destDll = Join-Path $dest 'bin\TakionDestinations.dll'
+python (Join-Path $dest 'verify_destinations.py') $destDll $runtime
+if ($LASTEXITCODE -ne 0) { Remove-Item $destDll; throw 'destinations import check failed; DLL removed' }
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 foreach ($component in @('connector','server_stub')) {
     $outputDirectory = Join-Path $PSScriptRoot "$component\bin"
