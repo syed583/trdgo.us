@@ -623,3 +623,10 @@ def test_no_takion_module_can_reach_a_broker():
         text = (root / name).read_text(encoding="utf-8")
         assert "import socket" not in text and "urllib" not in text and "mt5_bridge" not in text, name
     assert T.BROKER is None                                       # the sender is off unless TAKION_SENDER_ENABLED
+
+
+def test_the_board_shows_min_and_max_quantity_from_the_same_feed(world):
+    feed()
+    C.set_mapping("AMZN", "AMZN")
+    row = T.board("u1")[0]
+    assert "min" in row and "max" in row and (row["bid"], row["ask"]) == (100.00, 100.02)

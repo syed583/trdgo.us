@@ -438,11 +438,15 @@ def watch_tick(now: Optional[datetime] = None) -> None:
 def board(username: str) -> list[dict]:
     """The shared feed's quote for every mapped Strategy Trades symbol: the same for every user."""
     out = []
+    feed_snap = connect.feed_snapshot()[0]
     for symbol, takion_symbol in sorted(connect.symbol_map().items()):
         row, q = connect.feed_row(takion_symbol)
+        lim = core.size_limits(feed_snap, row or None)
         out.append({"symbol": symbol, "takion_symbol": takion_symbol, "exchange": row.get("exchange") or "not reported",
                     "bid": q[0] if q else None, "ask": q[1] if q else None, "quote_age_ms": q[2] if q else None,
-                    "quote_utc_ms": row.get("quote_utc_ms") if q else None, "state": "live" if q else "stale"})
+                    "quote_utc_ms": row.get("quote_utc_ms") if q else None, "state": "live" if q else "stale",
+                    "min": lim["min"] if lim["min"] is not None else core.UNKNOWN,
+                    "max": lim["max"] if lim["max"] is not None else core.UNKNOWN})
     return out
 
 
