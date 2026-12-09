@@ -500,6 +500,7 @@ def my_view(username: str) -> dict:
     return {"status": "OK", "shared_feed": {"enabled": connect.feed_enabled(), "available": not feed_why, "detail": feed_why},
             "approval": connect.approval_for(username, today), "connector_enabled": connect.connector_enabled(), "connection": connect.status(username),
             "settings": connect.settings(username), "blockers": entry_blockers(username),
+            "setup_guide": core.setup_guide(connect.status(username)["paired"], snap, _held_ms),
             "quote_max_age_s": core.QUOTE_MAX_AGE_MS / 1000, "board": board(username),
             "positions": monitor(username),
             "positions_readable": bool(snap) and connect.status(username)["connected"] and snap.get("positions_readable") is True,

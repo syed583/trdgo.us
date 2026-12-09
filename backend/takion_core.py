@@ -285,3 +285,27 @@ def dry_run_entry(event: dict, symbols: list[str], qty: int, snapshot: Optional[
     if fit == "UNKNOWN":
         note += " Size " + message + "."
     return dict(done("WOULD_SEND", note), limit_price=price)
+
+def setup_guide(paired: bool, snapshot: Optional[dict], held_ms: Optional[float]) -> list[dict]:
+    """Read-only DLL setup guide for ONE user's Takion login (the masked account Takion reports). Each step says
+    DONE, TODO or WAITING from what Takion has actually sent; nothing here asks for or stores a Takion password."""
+    snap = snapshot if isinstance(snapshot, dict) else None
+    state, why = feed_state(snap, held_ms)
+    env, env_why = session_environment(snap)
+    has_session = bool(snap) and isinstance(snap.get("session"), dict)
+
+    def step(n, title, done, how, detail=""):
+        return {"n": n, "title": title, "state": "DONE" if done else "TODO", "how": how, "detail": detail}
+    return [
+        step(1, "Pair this Takion login", paired,
+             "Create a pairing code on this page and type it into the connector on your own computer. Never enter your Takion password here."),
+        step(2, "Log in to Takion", bool(snap) and snap.get("account") is not None,
+             "Open Takion and log in as usual. The account is shown masked.", (snap or {}).get("account") or ""),
+        step(3, "Load the read-only monitor DLL", has_session,
+             "In Takion: right-click the main bar, New Extension, then in the extension window right-click, Add, pick TakionMonitor.dll. Keep Make Auto OFF.",
+             "" if has_session else "no session data received yet"),
+        step(4, "Session environment confirmed", env in ("LIVE", "SIMULATION"),
+             "Nothing to do: the monitor reports it. Orders are only ever possible when it says LIVE.", env + (" - " + env_why if env_why else "")),
+        step(5, "Data flowing", state == "LIVE", "Wait a few seconds after loading the DLL.", why or state),
+    ]
+

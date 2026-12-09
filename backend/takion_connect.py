@@ -336,7 +336,8 @@ def status(username: str) -> dict:
     return {"user": username, "paired": rec is not None, "connected": state == "LIVE", "state": state, "detail": why,
             "account": account,
             "account_type": "real (listed by the owner)" if account and account in live_accounts() else "not confirmed",
-            "takion_simulation_flag": (snap or {}).get("simulation"), "last_data": (rec or {}).get("last_data")}
+            "takion_simulation_flag": (snap or {}).get("simulation"), "last_data": (rec or {}).get("last_data"),
+            "setup_guide": core.setup_guide(rec is not None, snap, held)}
 
 
 def paired_users() -> list[str]:

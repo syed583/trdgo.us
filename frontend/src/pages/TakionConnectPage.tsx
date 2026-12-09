@@ -46,6 +46,14 @@ export function MyAccount({ view, since = 0 }: { view: any; since?: number }) {
               </tr>))}</tbody>
           </table>)}
       </div>
+      <div className="card" data-testid="tk-setup-guide">
+        <h3>Setup guide</h3>
+        <table>
+          <thead><tr><th>#</th><th>Step</th><th>Status</th><th>What to do</th><th>Reported</th></tr></thead>
+          <tbody>{(view.setup_guide || []).map((g: any) => (
+            <tr key={g.n}><td>{g.n}</td><td>{g.title}</td><td className={g.state === 'DONE' ? '' : 'red'}>{g.state}</td><td className="wrap">{g.how}</td><td>{v(g.detail)}</td></tr>))}</tbody>
+        </table>
+      </div>
       <BoardRows view={view} since={since} />
       <div className="card">
         <h3>Log</h3>

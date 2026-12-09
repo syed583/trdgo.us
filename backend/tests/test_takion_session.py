@@ -155,3 +155,12 @@ def test_the_monitor_reports_the_session_and_calls_only_header_functions():
                  "isEntitledL1", "isEntitledExtensionL1", "isEntitledExtensionPrint", "TM_ENTITLEMENTS_CHANGED", "TM_EXT_ENTITLEMENTS_CHANGED"):
         assert re.search(r"\b%s\b" % name, headers), "%s is not in the 1.0.8.129 headers" % name
     assert not re.search(r"(Send\w*Order|NewOrder|CancelOrder|armed|socket|winsock|connect\()", src), "no order or network name"
+
+
+def test_setup_guide_reflects_only_what_takion_sent():
+    g = core.setup_guide(False, None, None)
+    assert [x["state"] for x in g] == ["TODO"] * 5
+    snap = {"account": "******UH", "simulation": False, "session": {"user_md_mask": 73727}, "utc_ms": int(time.time() * 1000)}
+    g = core.setup_guide(True, snap, 100)
+    assert [x["state"] for x in g][:4] == ["DONE"] * 4 and g[1]["detail"] == "******UH"
+    assert not any("password" in (x["how"] + x["detail"]).lower() and "never" not in x["how"].lower() for x in g)
