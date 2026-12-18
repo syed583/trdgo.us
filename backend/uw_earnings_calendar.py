@@ -27,6 +27,7 @@ this app's own measurement; none of it is a forecast.
 from __future__ import annotations
 
 import os
+import threading
 from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
@@ -136,13 +137,33 @@ def ttl_for(when: str) -> float:
     return TTL_SETTLED if when < today else TTL_LIVE if when == today else TTL_FUTURE
 
 
+# The calendar feeds IV Crush, Unusual Activity (and its news/sentiment) and every earnings list. It is a tiny load
+# (about 22 requests per 6 h) but, labelled as an ordinary dashboard call, production gives it NO connection while the
+# market is open (two are kept for live trading), so once its 6 h cache expired in session every one of those pages
+# went empty (2026-12-18). It now asks as ESSENTIAL under its own label, ONE request at a time, and if the provider
+# still refuses it falls back to the last copy it ever held: a calendar date changes rarely, an empty page is worse.
+_CAL_GATE = threading.Semaphore(1)
+_CAL_STALE_TTL = 30 * 24 * 3600.0
+_CAL_FAIL: dict[str, float] = {}          # key -> time of the last refusal (not asked again for 60 s)
+
+
 def _for_date(when: str) -> list[dict]:
     """Every company reporting on one date, both sessions."""
+    import time
+    import uw_priority as pri
     rows: list[dict] = []
     for path in ("/api/earnings/premarket", "/api/earnings/afterhours"):
         key = f"uwcal:{path}:{when}"
-        out = uw._cached(key, path, {"date": when, "limit": 500}, ttl=ttl_for(when))
-        if out["status"] != "OK":
+        out = uw.cache.get(key, ttl_for(when)) if hasattr(uw, "cache") else None
+        if not out and time.monotonic() - _CAL_FAIL.get(key, -1e9) > 60.0:
+            with _CAL_GATE, pri.use(pri.ESSENTIAL, "earnings_calendar"):
+                out = uw._cached(key, path, {"date": when, "limit": 500}, ttl=ttl_for(when))
+            if out.get("status") != "OK":
+                _CAL_FAIL[key] = time.monotonic()
+                out = None
+        if not out:                                   # refused or failed: the last copy it ever held, however old
+            out = uw.cache.get(key, _CAL_STALE_TTL) if hasattr(uw, "cache") else None
+        if not out or out.get("status") != "OK":
             continue
         rows.extend(_row(r, when) for r in uw._rows(out) if _us_listed(r))
     return rows
