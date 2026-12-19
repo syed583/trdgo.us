@@ -15,6 +15,7 @@ opinion.
 
 from __future__ import annotations
 
+import threading
 from typing import Optional
 
 import uw_company_service as company
@@ -31,9 +32,30 @@ def configured() -> bool:
     return uw.configured()
 
 
+# The headline feed is a cheap call (cached five minutes) but, labelled as an ordinary dashboard call, production
+# gives it NO connection while the market is open, so every expired cache entry came back BUSY and the News & Sentiment
+# screens showed no data (2026-12-18). It now asks as ESSENTIAL under its own label, ONE request at a time, and when the
+# provider still refuses it shows the last headlines it held (up to six hours old) and says so.
+_NEWS_GATE = threading.Semaphore(1)
+_NEWS_STALE_S = 6 * 3600.0
+_news_last: dict = {}                      # (symbol, limit) -> (monotonic time, payload)
+
+
 def get_news(symbol: str, limit: int = 20) -> dict:
     """Headlines for one symbol, newest first."""
-    return company.news(symbol, limit)
+    import time
+    import uw_priority as pri
+    key = ((symbol or "").upper().strip(), int(limit))
+    with _NEWS_GATE, pri.use(pri.ESSENTIAL, "news_headlines"):
+        out = company.news(symbol, limit)
+    if out.get("status") in ("OK", "NO_DATA") and out.get("items"):
+        _news_last[key] = (time.monotonic(), out)
+        return out
+    held = _news_last.get(key)
+    if out.get("status") not in ("OK", "NO_DATA") and held and time.monotonic() - held[0] <= _NEWS_STALE_S:
+        age = int((time.monotonic() - held[0]) / 60)
+        return dict(held[1], detail="Earlier headlines (%d min old): the provider is busy right now." % age)
+    return out
 
 
 def get_sentiment(symbol: str, limit: int = 20) -> dict:
